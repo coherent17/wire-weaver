@@ -425,6 +425,8 @@ const RouteUI = (function () {
   function triggerEco() {
     ecoDone = true;
     const used = new Set(); puzzle.machine.forEach(p => p.forEach(nd => used.add(nd)));
+    // also protect the drag-only solution, so a level stays beatable without Dive after the change request
+    if (puzzle.dragPlan && puzzle.dragPlan.length) WW.replayPlan(puzzle, puzzle.dragPlan).paths.forEach(p => p.forEach(nd => used.add(nd)));
     const cands = [];
     for (let l = 0; l < puzzle.layers; l++) for (let c = 0; c < N; c++) {
       const nd = l * N + c;

@@ -2,6 +2,15 @@
 const App = (function () {
   const $ = id => document.getElementById(id);
   const KEY = 'wireweaver.v1';
+  // Focus: Route only for now. Split and Place stay in the code (tested, working) and come back by flipping these.
+  const all = /[?&]modes=all/.test(location.search);   // ?modes=all brings Split and Place back (used by the tests)
+  const FEATURES = { split: all, place: all };
+  const routeOnly = !FEATURES.split && !FEATURES.place;
+  if (routeOnly) {
+    $('app').classList.add('route-only');
+    document.querySelector('.brand p').textContent = 'Route the wires. Beat the machine.';
+    document.querySelector('#about .help').innerHTML = "<b>Drag</b> from a pin to its matching partner. Wires can't touch, but if you drag straight across another wire it <b>tunnels underneath</b> automatically (a tunnel costs 4, so cross sparingly).<br><br>A real <b>machine router</b> sets par: match its cost for 3 stars, beat it if you can. On layered levels tap <b>3D</b> to see both layers and <b>Rotate</b> to spin the chip. <b>Dive</b> keeps a wire on the bottom layer on purpose.<br><br>This is the real chip-design problem of <b>routing</b>.";
+  }
 
   // ---- saved progress (localStorage; older single-game saves are upgraded in place) ----
   const save = { level: 1, best: {}, daily: {}, split: { level: 1, best: {} }, dailySplit: {}, place: { level: 1, best: {} }, dailyPlace: {}, sound: true };

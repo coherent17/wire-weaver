@@ -144,7 +144,33 @@ console.log('tutorial levels 6 and 7 are provably impossible on one layer, solve
 }
 console.log('rules ok');
 
+// ---- 3c. the shipped pack: valid, solvable, and following the difficulty curve it was generated for
+{
+  const pack = require('../www/route-pack.js'); assert(pack.length >= 100, 'pack has 100 levels');
+  let early = [], late = [];
+  for (let L = 1; L <= 100; L++) {
+    const P = W.levelFor(L); assert(P.par > 0 && P.machine, `L${L} loaded`);
+    if (L > 7) { const e = pack[L - 1]; assert(e, `L${L} in pack`); assert(e.autoOk, `L${L} must be beatable by dragging alone`); { const ds = W.replayPlan(P, P.dragPlan); assert(W.isSolved(ds), `L${L} stored drag-only plan really solves it`); assert(W.cost(ds) <= P.par * 1.3, `L${L} drag-only plan reaches 2 stars`); } assert(e.autoRatio <= 1.3, `L${L} drag-only play reaches 2 stars`); const st = replay(P, P.machine); assert.strictEqual(W.cost(st), P.par, `L${L} stored par is the cost of the stored routing`); assert.strictEqual(P.layers, L >= 6 ? 2 : 1); if (P.layers === 2) assert(W.needsLayers(P), `L${L} must need tunnels`); }
+    if (P.meta) { if (L <= 12) early.push(P.meta.naiveThree); if (L >= 70) late.push(P.meta.naiveThree); }
+  }
+  const avg = a => a.reduce((s, x) => s + x, 0) / a.length;
+  assert(avg(early) >= 0.85, 'early levels are gentle for a naive player'); assert(avg(late) <= 0.3, 'late levels need real planning');
+  console.log(`pack ok: naive-player 3-star rate falls from ${(avg(early) * 100).toFixed(0)}% (levels 1-12) to ${(avg(late) * 100).toFixed(0)}% (levels 70-100)`);
+}
+
+// the drag-only certificate is real: rerun the planner on a sample of shipped boards through the actual drag rules
+{
+  const autoPlan = require('../tools/autoplan.js');
+  for (const L of [8, 20, 35, 50, 65, 80, 95]) { const P = W.levelFor(L), r = autoPlan(P, 80, W.rng(L)); assert(r, `L${L}: planner beats the level by dragging alone`); assert(r.cost <= P.par * 1.3, `L${L} 2 stars by dragging alone`); }
+  console.log('drag-only certificate re-verified on 7 sample levels');
+}
+
 // ---- 4. daily is deterministic and uses two layers
+for (let k = 0; k < 40; k++) {   // every day's mirrored/rotated pack level is valid and solvable
+  const day = new Date(2026, 0, 1 + k * 3), dd = W.dailyLevel(day); assert.strictEqual(dd.layers, 2); const s = replay(dd, dd.machine); assert.strictEqual(W.cost(s), dd.par, 'daily par matches its routing');
+  assert(W.isSolved(W.replayPlan(dd, dd.dragPlan)), 'the mirrored daily keeps its drag-only plan valid');
+  dd.pairs.forEach(p => { assert(p.a !== p.b && p.a < dd.size * dd.size && p.b < dd.size * dd.size); });
+}
 const d = W.dailyLevel(new Date(2026, 11, 13)); assert.strictEqual(d.layers, 2);
 assert.deepStrictEqual(W.dailyLevel(new Date(2026, 11, 13)).pairs, d.pairs);
 replay(d, d.machine);

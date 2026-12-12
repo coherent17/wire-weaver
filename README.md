@@ -1,12 +1,15 @@
 # Wire Weaver
 
-Design a chip: **split it, place it, route it.** Three puzzles from the real chip-design flow, playable by anyone, each racing a *machine* opponent that sets par.
+Route the wires. Beat the machine.
 
-1. **Split** (partitioning): a seating-chart comedy. Seat named guests at two equal tables: friends want to share one, feuding guests (amber lightning) must be kept apart. Exact brute-force optimum, so stars are fair.
-2. **Place** (placement): drag chip blocks around a grid so the wires between them get short. Total half-perimeter wirelength vs a simulated-annealing placer (verified optimal on the small levels).
-3. **Route** (routing): connect pins on a two-layer chip. Drag across a wire and it **tunnels underneath automatically** (a tunnel costs 4). Layered levels open in a 3D view of the stacked layers. Par comes from a maze router.
+**Current focus: Route.** Connect matching pins on a two-layer chip. Wires can't touch, so **drag straight across another wire and it tunnels underneath automatically** (a tunnel costs 4). A real maze router sets par: match it for 3 stars, beat it if you can. Layered levels open in a 3D view of the stacked layers; **Dive** is an optional expert control that keeps a wire on the bottom layer.
 
-Around them: a manager who comments on your work, mid-level change requests (ECOs), a power-on payoff, daily challenges, a Wordle-style **share card image**, and **"Your chip"**, a die that lights up as you earn stars until tape-out.
+Around it: a manager who comments on your work, mid-level change requests (ECOs), a power-on payoff, a daily challenge, a share-card image, and **"Your chip"**, a die that lights up as you earn stars until tape-out.
+
+Split (partitioning) and Place (placement) are built, tested and parked behind a switch in `www/app.js`; open the app with `?modes=all` to see them.
+
+### Level pack
+Levels are not random. `tools/gen-route-pack.js` draws thousands of candidate boards and keeps those that hit a target difficulty curve, measured with a simulated player. Every layered level is certified **beatable by dragging alone**, and is stored with the machine's routing and a drag-only plan (`www/route-pack.js`, 100 levels). Regenerate with `node tools/gen-route-pack.js 100`. The daily puzzle is a pack level mirrored/rotated by the date.
 
 **Play (web / iPhone):** https://coherent17.github.io/wire-weaver/
 On iPhone: open the link in Safari, tap Share, then **Add to Home Screen** for a full-screen offline app.

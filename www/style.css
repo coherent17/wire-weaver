@@ -169,3 +169,17 @@ html,body { margin:0; height:100%; background:var(--bg0); color:var(--text); ove
 @media (max-height:720px) { .mode p { display:none; } .mode svg { width:34%; flex-basis:34%; } .chipbar { padding:7px 12px; } }
 .daily small { color:var(--dim); font-size:10.5px; font-weight:800; letter-spacing:.8px; text-transform:uppercase; }
 .daily { gap:1px; }
+
+/* Route-only focus: one big hero card instead of three */
+.route-only .mode.split, .route-only .mode.place, .route-only #dailySplit, .route-only #dailyPlace, .route-only .mode .kicker { display:none; }
+.route-only .mode.route { padding:16px 18px; }
+.route-only .mode.route h3 { font-size:30px; } .route-only .mode.route p { font-size:14px; display:block; }
+.route-only .mode.route svg { flex-basis:46%; width:46%; }
+.route-only .dailyrow .daily { flex-direction:row; align-items:center; justify-content:space-between; padding:14px 16px; }
+.route-only .daily small { display:none; } .route-only .daily b { font-size:15px; }
+.route-only .daily b::before { content:'Daily challenge'; display:block; font-size:11px; font-weight:800; letter-spacing:.8px; text-transform:uppercase; color:var(--dim); margin-bottom:2px; }
+.route-only .daily b { font-size:0; } .route-only .daily b::after { content:'New route every day'; font-size:15px; font-weight:800; }
+
+.route-only .modes { flex:1; justify-content:center; }
+.route-only .mode.route { flex:0 0 auto; padding:26px 20px; min-height:0; }
+.route-only .mode.route svg { max-height:170px; }

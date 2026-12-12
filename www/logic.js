@@ -206,11 +206,27 @@
     return P;
   }
 
+  // The shipped level pack (tools/gen-route-pack.js): boards chosen for a measured difficulty curve, with the machine's routing.
+  function getPack() {
+    if (typeof ROUTE_PACK !== 'undefined') return ROUTE_PACK;
+    if (typeof require === 'function') { try { return require('./route-pack.js'); } catch (e) {} }
+    return null;
+  }
+  function fromPack(e, extra) {
+    const P = { size: e.size, layers: e.layers, blocked: e.blocked.slice(), seed: e.seed, pairs: e.pairs.map((p, i) => ({ id: i, a: p[0], b: p[1] })), solution: e.machine.map(p => p.slice()) };
+    prep(P);
+    P.router = e.par; P.planted = e.par; P.par = e.par; P.machine = P.solution; P.vias = e.vias;
+    P.meta = { naiveSolve: e.naiveSolve, naiveThree: e.naiveThree }; P.dragPlan = e.plan || [];
+    return Object.assign(P, extra || {});
+  }
+
   const cache = new Map();
   function levelFor(level) {
     if (cache.has(level)) return cache.get(level);
     let P;
-    if (HAND[level]) {
+    const pack = getPack(), entry = pack && pack[level - 1];
+    if (!HAND[level] && entry) P = fromPack(entry);
+    else if (HAND[level]) {
       const h = HAND[level];
       P = { size: h.size, layers: h.layers, blocked: h.blocked.slice(), seed: level, pairs: h.pairs.map((p, i) => ({ id: i, a: p[0], b: p[1] })) };
     } else {
@@ -218,12 +234,27 @@
       P = p.layers === 2 ? generateLayered(level * 7919 + 13, p.size, p.pairs, p.blocked)
                          : generate(level * 7919 + 13, p.size, p.pairs, p.blocked, 1);
     }
-    finish(P); cache.set(level, P); if (cache.size > 40) cache.delete(cache.keys().next().value);
+    if (!P.par) finish(P);
+    cache.set(level, P); if (cache.size > 40) cache.delete(cache.keys().next().value);
     return P;
   }
 
   function dailySeed(date) { const d = date || new Date(); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); }
-  function dailyLevel(date) { return finish(generateLayered(dailySeed(date) * 17 + 3, 8, 7, 4)); }
+  // The daily puzzle is a pack level (mid-to-hard band) mirrored/rotated and re-coloured by the date, so it looks fresh
+  // but keeps the pack's measured difficulty. Falls back to generating one if the pack is missing.
+  function dailyLevel(date) {
+    const seed = dailySeed(date), pack = getPack();
+    if (!pack) return finish(generateLayered(seed * 17 + 3, 8, 7, 4));
+    const pool = []; for (let l = 30; l <= Math.min(95, pack.length); l++) if (pack[l - 1]) pool.push(l);
+    const e = pack[pool[(seed * 7919) % pool.length] - 1], n = e.size, N = n * n, t = seed % 8, rand = rng(seed ^ 0x5eed);
+    const cellMap = c => { let r = Math.floor(c / n), k = c % n; if (t & 1) { const x = r; r = k; k = x; } if (t & 2) r = n - 1 - r; if (t & 4) k = n - 1 - k; return r * n + k; };
+    const nodeMap = nd => Math.floor(nd / N) * N + cellMap(nd % N);
+    const perm = Array.from({ length: e.pairs.length }, (_, i) => i);
+    for (let i = perm.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [perm[i], perm[j]] = [perm[j], perm[i]]; }
+    return fromPack({ size: n, layers: e.layers, seed: e.seed ^ seed, blocked: e.blocked.map(cellMap), par: e.par, vias: e.vias,
+      pairs: perm.map(i => e.pairs[i].map(cellMap)), machine: perm.map(i => e.machine[i].map(nodeMap)), naiveSolve: e.naiveSolve, naiveThree: e.naiveThree,
+      plan: (e.plan || []).map(st => ({ id: perm.indexOf(st.id), cells: st.cells.map(cellMap) })) }, { daily: true });
+  }
 
   // ---------------------------------------------------------------- play state
   function newState(puzzle) {
@@ -310,6 +341,13 @@
     return extend(state, id, tl * N + target);
   }
 
+  // Play a recorded drag-only plan ([{ id, cells }]) through the real drag rules; returns the resulting state.
+  function replayPlan(P, plan) {
+    const s = newState(P);
+    for (const step of plan) { begin(s, step.cells[0]); for (let i = 1; i < step.cells.length; i++) drag(s, step.id, step.cells[i]); }
+    return s;
+  }
+
   const cost = state => state.paths.reduce((s, p) => s + pathCost(p, state.N), 0);
   const viaCount = state => state.paths.reduce((s, p) => s + viasIn(p, state.N), 0);
   const isSolved = state => state.paths.every((_, id) => isConnected(state, id));
@@ -320,5 +358,5 @@
   }
 
   return { VIA, rng, params, generate, levelFor, dailyLevel, dailySeed, route, finish, needsLayers, pathCost,
-           newState, begin, extend, drag, openNode, isConnected, isSolved, cost, wireLength: cost, viaCount, stars, adjacent };
+           newState, begin, extend, drag, replayPlan, openNode, shortest, routeOrder, prep, viasIn, isConnected, isSolved, cost, wireLength: cost, viaCount, stars, adjacent };
 });
