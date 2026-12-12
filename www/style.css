@@ -183,3 +183,6 @@ html,body { margin:0; height:100%; background:var(--bg0); color:var(--text); ove
 .route-only .modes { flex:1; justify-content:center; }
 .route-only .mode.route { flex:0 0 auto; padding:26px 20px; min-height:0; }
 .route-only .mode.route svg { max-height:170px; }
+
+#nameInput { width:100%; margin:0 0 16px; padding:14px 16px; border-radius:14px; border:1px solid var(--line); background:rgba(255,255,255,.08); color:var(--text); font:inherit; font-size:17px; font-weight:700; text-align:center; outline:none; user-select:text; -webkit-user-select:text; }
+#nameInput:focus { border-color:var(--teal); box-shadow:0 0 0 3px rgba(94,234,212,.2); }

@@ -348,6 +348,53 @@
     return s;
   }
 
+  // ---------------------------------------------------------------- solutions as shareable, verifiable data
+  // A solution is the final node path of every wire. It packs into bytes (a node index is < 256) and base64url.
+  function encodePaths(paths) {
+    const bytes = [paths.length]; paths.forEach(p => { bytes.push(p.length); p.forEach(n => bytes.push(n)); });
+    let bin = ''; bytes.forEach(b => (bin += String.fromCharCode(b)));
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function decodePaths(str) {
+    try {
+      const bin = atob(String(str).replace(/-/g, '+').replace(/_/g, '/')), b = Array.from(bin, ch => ch.charCodeAt(0));
+      let i = 0; const n = b[i++], paths = [];
+      if (!(n >= 1 && n <= 12)) return null;
+      for (let w = 0; w < n; w++) { const len = b[i++]; if (!(len >= 2) || i + len > b.length) return null; paths.push(b.slice(i, i + len)); i += len; }
+      return i === b.length ? paths : null;
+    } catch (e) { return null; }
+  }
+  // Replay a claimed solution through the real rules. Nothing in a link is trusted: cost and validity are recomputed here.
+  function verifyPaths(P, paths) {
+    if (!Array.isArray(paths) || paths.length !== P.pairs.length) return { ok: false };
+    const s = newState(P);
+    for (let id = 0; id < paths.length; id++) {
+      const p = paths[id]; if (!p || p.length < 2 || p[0] >= s.N || begin(s, p[0], 0) !== id) return { ok: false };
+      for (let j = 1; j < p.length; j++) if (!extend(s, id, p[j])) return { ok: false };
+    }
+    if (!isSolved(s)) return { ok: false };
+    return { ok: true, cost: cost(s), stars: stars(s), paths: s.paths.map(p => p.slice()) };
+  }
+  // Fingerprint of the level pack, so a challenge made on one version of the levels is not opened on another.
+  function packVersion() {
+    const pk = getPack(); if (!pk) return '0';
+    let h = 2166136261; const feed = str => { for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } };
+    pk.forEach(e => { if (e) feed(e.size + ':' + e.layers + ':' + e.pairs.join(',') + ':' + e.blocked.join(',') + ';'); });
+    return h.toString(36).slice(0, 6);
+  }
+  // How good is this cost? Share of simulated players (random net order, shortest paths, no planning) you beat.
+  // Failures count as beaten; ties count half. A stand-in for a leaderboard that needs no server.
+  function percentile(P, myCost, trials) {
+    trials = trials || 160; const n = P.pairs.length, N = P.N, rand = rng((P.seed | 0) ^ 0x5ca1e); let beaten = 0;
+    for (let t = 0; t < trials; t++) {
+      const order = Array.from({ length: n }, (_, i) => i); for (let i = n - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+      const occ = new Int16Array(N * P.layers).fill(-1); let c = 0, ok = true;
+      for (const id of order) { const pr = P.pairs[id], p = shortest(P, pr.a, pr.b, occ, id); if (!p) { ok = false; break; } p.forEach(nd => (occ[nd] = id)); c += pathCost(p, N); }
+      if (!ok || c > myCost) beaten++; else if (c === myCost) beaten += 0.5;
+    }
+    return beaten / trials;
+  }
+
   const cost = state => state.paths.reduce((s, p) => s + pathCost(p, state.N), 0);
   const viaCount = state => state.paths.reduce((s, p) => s + viasIn(p, state.N), 0);
   const isSolved = state => state.paths.every((_, id) => isConnected(state, id));
@@ -358,5 +405,5 @@
   }
 
   return { VIA, rng, params, generate, levelFor, dailyLevel, dailySeed, route, finish, needsLayers, pathCost,
-           newState, begin, extend, drag, replayPlan, openNode, shortest, routeOrder, prep, viasIn, isConnected, isSolved, cost, wireLength: cost, viaCount, stars, adjacent };
+           newState, begin, extend, drag, replayPlan, encodePaths, decodePaths, verifyPaths, packVersion, percentile, openNode, shortest, routeOrder, prep, viasIn, isConnected, isSolved, cost, wireLength: cost, viaCount, stars, adjacent };
 });

@@ -13,7 +13,7 @@ const App = (function () {
   }
 
   // ---- saved progress (localStorage; older single-game saves are upgraded in place) ----
-  const save = { level: 1, best: {}, daily: {}, split: { level: 1, best: {} }, dailySplit: {}, place: { level: 1, best: {} }, dailyPlace: {}, sound: true };
+  const save = { level: 1, best: {}, daily: {}, split: { level: 1, best: {} }, dailySplit: {}, place: { level: 1, best: {} }, dailyPlace: {}, name: '', sound: true };
   try {
     const old = JSON.parse(localStorage.getItem(KEY) || '{}');
     Object.assign(save, old);
@@ -51,22 +51,36 @@ const App = (function () {
     $('w-retry').onclick = () => { closeModal('win'); o.retry(); };
     $('w-next').onclick = () => { closeModal('win'); o.next(); };
     $('w-extra').style.display = o.extra ? '' : 'none';
-    $('w-share').style.display = o.share ? '' : 'none';
+    $('w-share').style.display = o.share || o.makeShare ? '' : 'none';
     $('w-extra').textContent = o.extra ? o.extra.label : '';
     $('w-extra').onclick = () => { closeModal('win'); o.extra.fn(); };
-    $('w-share').textContent = 'Share';
-    $('w-share').onclick = async () => {
+    const shareLabel = o.shareLabel || 'Share';
+    $('w-share').textContent = shareLabel;
+    $('w-share').onclick = () => {
       // an image card where the browser can share files (phones), otherwise it downloads the card and copies the text
-      let r = 'failed';
-      try { r = o.card ? await Share.send(o.card, o.share) : await Stats.send(o.share); } catch (e) {}
-      $('w-share').textContent = r === 'shared' ? 'Shared!' : r === 'saved' ? 'Saved image!' : r === 'copied' ? 'Copied!' : 'Share';
-      setTimeout(() => ($('w-share').textContent = 'Share'), 2400);
+      const go = async () => {
+        const s = o.makeShare ? o.makeShare() : { text: o.share, card: o.card };
+        let r = 'failed';
+        try { r = s.card ? await Share.send(s.card, s.text) : await Stats.send(s.text); } catch (e) {}
+        $('w-share').textContent = r === 'shared' ? 'Shared!' : r === 'saved' ? 'Saved + link copied!' : r === 'copied' ? 'Link copied!' : shareLabel;
+        setTimeout(() => ($('w-share').textContent = shareLabel), 2600);
+      };
+      if (o.needName && !save.name) askName(go); else go();
     };
     setTimeout(() => {
       $('win').classList.add('show');
       if (!o.quiet && o.stars >= 1) { FX.win(o.stars); FX.confetti(o.stars === 3 ? 110 : 45); }
     }, o.quiet ? 80 : (o.delay || 380));
   }
+  // Challenges carry the sender's chosen name (a nickname, nothing else). Asked once.
+  function askName(cb) {
+    if (save.name) { cb(); return; }
+    $('nameInput').value = '';
+    const done = () => { save.name = Duel.clean($('nameInput').value || 'A friend'); persist(); closeModal('namem'); cb(); };
+    $('nameOk').onclick = done; $('nameInput').onkeydown = e => { if (e.key === 'Enter') done(); };
+    openModal('namem'); setTimeout(() => $('nameInput').focus(), 250);
+  }
+  const shareText = async text => { const r = await Stats.send(text); return r; };
   function openModal(id) { $(id).classList.add('show'); }
   function closeModal(id) { $(id).classList.remove('show'); }
 
@@ -136,9 +150,24 @@ const App = (function () {
   $('aboutBtn').onclick = () => openModal('about');
   $('aboutClose').onclick = () => closeModal('about');
 
-  const app = { save, persist, show, win, picker, starText, openModal, closeModal, $, stats: Stats };
+  const app = { save, persist, show, win, picker, starText, openModal, closeModal, $, stats: Stats, askName, shareText };
   RouteUI.init(app); SplitUI.init(app); PlaceUI.init(app);
   refreshHome();
+
+  // ---- incoming challenge links: #duel=... ----
+  function showIncoming(inc) {
+    if (!inc) return;
+    const ok = !inc.error;
+    $('duelTitle').textContent = ok ? `${inc.name} challenges you!` : 'Challenge problem';
+    $('duelText').textContent = ok ? `${inc.name} routed ${inc.label} for ${inc.cost} (machine ${inc.puzzle.par}). Same board, cheaper wiring wins. Can you beat it?` : inc.error;
+    $('duelAccept').style.display = $('duelWatch').style.display = ok ? '' : 'none';
+    $('duelAccept').onclick = () => { closeModal('duelm'); FX.unlock(); show('route', { duel: inc }); };
+    $('duelWatch').onclick = () => { closeModal('duelm'); FX.unlock(); show('route', { duel: inc, watch: true }); };
+    $('duelClose').onclick = () => { closeModal('duelm'); Duel.clear(); };
+    openModal('duelm');
+  }
+  showIncoming(Duel.fromLocation());
+  window.addEventListener('hashchange', () => showIncoming(Duel.fromLocation()));
 
   // Works offline and installs to the home screen.
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});

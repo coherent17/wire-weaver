@@ -8,6 +8,9 @@ Around it: a manager who comments on your work, mid-level change requests (ECOs)
 
 Split (partitioning) and Place (placement) are built, tested and parked behind a switch in `www/app.js`; open the app with `?modes=all` to see them.
 
+### Challenges (multiplayer, no server)
+After winning, **Challenge** shares an image and a link. A friend opens the link, plays the *same board*, and the game compares costs (cheaper wiring wins). They can watch your route and send a rematch back. Everything lives in the URL: `#duel=1~<pack version>~<level>~<name>~<solution>`. The solution is replayed through the real rules on arrival, so a forged score is rejected (`WW.verifyPaths`). ECO surprises are off in duels so both players face the same board. Wins also show "better than N% of simulated players", a stand-in leaderboard that needs no backend.
+
 ### Level pack
 Levels are not random. `tools/gen-route-pack.js` draws thousands of candidate boards and keeps those that hit a target difficulty curve, measured with a simulated player. Every layered level is certified **beatable by dragging alone**, and is stored with the machine's routing and a drag-only plan (`www/route-pack.js`, 100 levels). Regenerate with `node tools/gen-route-pack.js 100`. The daily puzzle is a pack level mirrored/rotated by the date.
 

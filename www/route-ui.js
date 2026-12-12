@@ -3,7 +3,7 @@
 const RouteUI = (function () {
   const COLORS = ['#ff6b8b', '#5eead4', '#fbbf24', '#818cf8', '#fb923c', '#c084fc', '#4ade80', '#e2e8f0', '#38bdf8', '#a3e635'];
   let A, $, cv, ctx, stage, puzzle, st, active = -1, selected = -1, cell = 0, N = 0, level = 1, daily = false;
-  let solvedShown = false, raf = 0, running = false, ripples = [], wasLinked = [], curLayer = 0, replay = null, lastWin = null, last = 0;
+  let solvedShown = false, raf = 0, running = false, ripples = [], wasLinked = [], curLayer = 0, replay = null, lastWin = null, last = 0, duel = null;
   let view3d = false, rotateMode = false, lock = [];   // lock[id]: wire kept on the bottom layer by a manual dive
   let eco = false, ecoDone = false, ecoFlash = null, shake = 0, power = null, bursts = [], lastAction = 0, lastCutSay = 0, said = {}, sayT = 0, startT = 0;
   const pick = a => a[Math.floor(Math.random() * a.length)];
@@ -49,14 +49,16 @@ const RouteUI = (function () {
   }
 
   function open(o) {
-    daily = !!o.daily;
+    duel = o.duel || null;
+    daily = duel ? duel.token[0] === 'D' : !!o.daily;
     level = Math.min(Math.max(1, A.save.level | 0), 9999);
-    $('r-chip').style.display = daily ? 'none' : '';
+    $('r-chip').style.display = daily || duel ? 'none' : '';
     $('r-sub').textContent = daily ? 'Daily challenge' : 'Beat the machine';
-    if (daily) { puzzle = WW.dailyLevel(); reset(); } else load(level);
+    if (duel) { level = daily ? 0 : +duel.token.slice(1); puzzle = duel.puzzle; reset(); if (o.watch) replay = { shown: 0, paths: duel.paths, label: duel.name }; }
+    else if (daily) { puzzle = WW.dailyLevel(); reset(); } else load(level);
     running = true; last = 0; cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
   }
-  function close() { running = false; cancelAnimationFrame(raf); replay = null; $('win').classList.remove('show'); A.stats && A.stats.leave('route'); }
+  function close() { running = false; cancelAnimationFrame(raf); replay = null; if (duel) { duel = null; Duel.clear(); } $('win').classList.remove('show'); A.stats && A.stats.leave('route'); }
 
   function load(l) {
     level = Math.max(1, Math.min(l, A.save.level));
@@ -65,20 +67,20 @@ const RouteUI = (function () {
   }
   function reset() {
     st = WW.newState(puzzle); N = puzzle.size * puzzle.size;
-    active = -1; selected = -1; solvedShown = false; ripples = []; replay = null; curLayer = 0; lock = puzzle.pairs.map(() => false);
+    active = -1; selected = -1; solvedShown = false; ripples = []; replay = null; lastWin = null; curLayer = 0; lock = puzzle.pairs.map(() => false);
     // layered boards open in 3D (you route directly on the stacked layers); big boards default to flat 2D
     const pref = A.save.view;
     view3d = puzzle.layers === 2 && (pref ? pref === '3d' : puzzle.size <= 6); rotateMode = false;
     cam.yaw = -0.6; cam.tilt = 0.95; cam.vyaw = 0; cam.drag = null;
     wasLinked = puzzle.pairs.map(() => false);
     ecoDone = false; ecoFlash = null; shake = 0; power = null; bursts = []; said = {}; lastAction = performance.now(); lastCutSay = 0;
-    eco = (daily || level >= 8) && WW.rng((puzzle.seed | 0) + 99)() < 0.75;   // some levels get a surprise change request mid-way
+    eco = !duel && (daily || level >= 8) && WW.rng((puzzle.seed | 0) + 99)() < 0.75;   // never in a duel: both players must face the same board   // some levels get a surprise change request mid-way
     clearTimeout(startT);
     startT = setTimeout(() => say(puzzle.layers === 2 && !daily && level <= 7 ? pick(BOSS.layers) : pick(BOSS.start)), 450);
     $('r-dots').innerHTML = puzzle.pairs.map(p => `<u style="--c:${COLORS[p.id % COLORS.length]}"></u>`).join('');
     $('win').classList.remove('show');
     syncButtons(); layout(); hud();
-    if (A.stats) A.stats.start('route', daily ? 'daily' : level);
+    if (A.stats) A.stats.start('route', duel ? 'duel' : daily ? 'daily' : level);
   }
 
   function layout() {
@@ -150,7 +152,7 @@ const RouteUI = (function () {
       ctx.fillStyle = `rgba(255,140,140,${1 - p / 2.6})`; ctx.fillText(two && layerOf(ecoFlash.node) === 1 ? 'ECO \u00b7 L2' : 'ECO', Math.max(cell * 0.7, Math.min(W - cell * 0.7, x)), Math.max(cell * 0.3, y - cell * 0.62));
     }
     const paths = replay ? replayPaths() : st.paths;
-    const connected = paths.map((p, id) => replay ? p.length === puzzle.machine[id].length : WW.isConnected(st, id));
+    const connected = paths.map((p, id) => replay ? p.length === replaySrc()[id].length : WW.isConnected(st, id));
     if (two) drawLayer(paths, 1 - curLayer, false);
     drawLayer(paths, curLayer, true);
 
@@ -327,7 +329,7 @@ const RouteUI = (function () {
         const g = ctx.createRadialGradient(p[0] - r * 0.35, p[1] - r * 0.4, r * 0.1, p[0], p[1], r);
         g.addColorStop(0, '#fff'); g.addColorStop(0.25, col); g.addColorStop(1, col);
         ctx.shadowColor = col; ctx.shadowBlur = base * 0.3; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 7); ctx.fill(); ctx.shadowBlur = 0;
-        const done = replay ? paths[pr2.id].length === puzzle.machine[pr2.id].length : WW.isConnected(st, pr2.id);
+        const done = replay ? paths[pr2.id].length === replaySrc()[pr2.id].length : WW.isConnected(st, pr2.id);
         if (done) { ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = base * 0.045; ctx.beginPath(); ctx.arc(p[0], p[1], r + base * 0.08 * p[2], 0, 7); ctx.stroke(); }
       });
     });
@@ -363,9 +365,10 @@ const RouteUI = (function () {
   }
 
   // the machine's wiring, revealed node by node
+  const replaySrc = () => (replay && replay.paths) || puzzle.machine;
   function replayPaths() {
     let budget = Math.floor(replay.shown);
-    return puzzle.machine.map(p => { const k = Math.max(0, Math.min(p.length, budget)); budget -= p.length; return p.slice(0, k); });
+    return replaySrc().map(p => { const k = Math.max(0, Math.min(p.length, budget)); budget -= p.length; return p.slice(0, k); });
   }
   function loop(ms) {
     if (!running) return;
@@ -377,7 +380,7 @@ const RouteUI = (function () {
       if (!FX.reduced && performance.now() - cam.touched > 2500) cam.yaw += 0.22 * dt;
     }
     if (replay) {
-      const total = puzzle.machine.reduce((s, p) => s + p.length, 0);
+      const total = replaySrc().reduce((s, p) => s + p.length, 0);
       replay.shown += dt * 26;
       if (replay.shown >= total + 26 * 1.3) { replay = null; hud(); if (lastWin) A.win(Object.assign({}, lastWin, { quiet: true })); }
     }
@@ -398,7 +401,7 @@ const RouteUI = (function () {
     [...$('r-dots').children].forEach((d, i) => d.classList.toggle('on', linked[i]));
     $('r-layer').textContent = 'Layer ' + (curLayer + 1);
     const two = puzzle.layers === 2;
-    $('r-sub').textContent = replay ? 'The machine\u2019s routing' : view3d ? (rotateMode ? '3D \u00b7 rotating' : '3D routing') : two ? (daily ? 'Daily \u00b7 ' : '') + (curLayer === 0 ? 'Layer 1 \u00b7 top' : 'Layer 2 \u00b7 bottom') : daily ? 'Daily challenge' : 'Beat the machine';
+    $('r-sub').textContent = replay ? (replay.label ? replay.label + '\u2019s routing' : 'The machine\u2019s routing') : duel ? 'Duel vs ' + duel.name + ' \u00b7 ' + duel.cost : view3d ? (rotateMode ? '3D \u00b7 rotating' : '3D routing') : two ? (daily ? 'Daily \u00b7 ' : '') + (curLayer === 0 ? 'Layer 1 \u00b7 top' : 'Layer 2 \u00b7 bottom') : daily ? 'Daily challenge' : 'Beat the machine';
     let tip = 'Drag from a pin to its partner';
     if (puzzle.layers === 2) tip = level === 6 && !daily ? 'Wires can\u2019t touch. Drag straight across another wire and it tunnels underneath (a tunnel costs 4).'
       : 'Drag across a wire to tunnel under it. A tunnel costs 4, so cross sparingly.';
@@ -518,38 +521,58 @@ const RouteUI = (function () {
     active = -1; hud();
   }
 
+  const linkable = () => puzzle.pairs && !(level > 100 && !daily);   // pack levels and the daily can be challenged
   function checkWin() {
     if (solvedShown || !WW.isSolved(st)) return;
     solvedShown = true; active = -1;
     const s = WW.stars(st), cost = WW.cost(st), par = puzzle.par, key = WW.dailySeed();
-    const beat = cost < par, matched = cost === par;
-    if (daily) A.save.daily[key] = Math.max(A.save.daily[key] || 0, s);
-    else {
-      if (!A.save.best[level] || s > A.save.best[level]) A.save.best[level] = s;
-      A.save.level = Math.max(A.save.level, level + 1);
+    const beat = cost < par, matched = cost === par, token = Duel.tokenOf(level, daily);
+    if (!duel) {
+      if (daily) A.save.daily[key] = Math.max(A.save.daily[key] || 0, s);
+      else {
+        if (!A.save.best[level] || s > A.save.best[level]) A.save.best[level] = s;
+        A.save.level = Math.max(A.save.level, level + 1);
+      }
+      if (beat) A.save.beats = (A.save.beats | 0) + 1;
     }
-    if (beat) A.save.beats = (A.save.beats | 0) + 1;
     A.persist(); hud();
-    if (A.stats) A.stats.win('route', daily ? 'daily' : level, { stars: s, score: cost, par });
+    if (A.stats) A.stats.win('route', duel ? 'duel' : daily ? 'daily' : level, { stars: s, score: cost, par });
     power = { t0: performance.now() / 1000 };
     puzzle.pairs.forEach((pr, i) => setTimeout(() => FX.note(i + 2), 150 + i * 140));
+    const pct = Math.round(WW.percentile(puzzle, cost) * 100);     // vs simulated players, until real players exist
     const verdict = pick(beat ? BOSS.beat : s === 3 ? BOSS.win3 : s === 2 ? BOSS.win2 : BOSS.win1);
-    const star = '★'.repeat(s) + '☆'.repeat(3 - s);
-    lastWin = {
-      title: beat ? 'You beat the machine!' : matched ? 'You matched the machine!' : 'Connected!', stars: s,
-      msg: beat ? `Your wiring cost ${cost}. The machine router needed ${par}.`
-        : matched ? `Same cost as the machine router: ${cost}. Can you find something even shorter?`
-        : `Your wiring cost ${cost}. The machine router managed ${par}. Match it for 3 stars.`,
-      quote: `\u201c${verdict}\u201d \u2014 your manager`, delay: 1500 + puzzle.pairs.length * 120,
-      retryLabel: 'Retry', nextLabel: daily ? 'Home' : 'Next level',
-      retry: reset, next: () => (daily ? A.show('home') : load(level + 1)),
-      extra: { label: 'Watch the machine', fn: () => { replay = { shown: 0 }; $('win').classList.remove('show'); hud(); } },
-      share: `Wire Weaver ${daily ? 'Daily ' + key : 'Route L' + level}: ${cost} vs machine ${par} ${star}\n${location.href.split('#')[0]}`,
-      card: { mode: 'ROUTE', headline: `${cost} vs ${par}`, sub: beat ? 'beat the machine router' : 'wiring cost vs machine router', stars: s, canvas: () => cv },
-    };
+    const star = '\u2605'.repeat(s) + '\u2606'.repeat(3 - s);
+    const mySolution = st.paths.map(p => p.slice());
+    const link = () => Duel.make(token, mySolution, A.save.name);
+    const common = { stars: s, quote: `\u201c${verdict}\u201d \u2014 your manager`, delay: 1500 + puzzle.pairs.length * 120, retryLabel: 'Retry', retry: reset };
+    if (duel) {
+      const mine = cost, theirs = duel.cost, res = mine < theirs ? 'win' : mine > theirs ? 'lose' : 'tie';
+      lastWin = Object.assign({}, common, {
+        title: res === 'win' ? 'You win the duel!' : res === 'tie' ? 'A tie!' : duel.name + ' wins this one',
+        msg: `You ${mine} \u00b7 ${duel.name} ${theirs} \u00b7 machine ${par}. ` + (res === 'win' ? 'Cheaper wiring wins.' : res === 'tie' ? 'Dead even. Beat it by one next time.' : `You were ${mine - theirs} behind. Rematch?`),
+        nextLabel: 'Rematch', next: () => A.askName(() => A.shareText(`Wire Weaver rematch vs ${duel.name}: I routed ${duel.label} for ${mine}. Beat that:\n${link()}`)),
+        extra: { label: 'Watch ' + duel.name, fn: () => { replay = { shown: 0, paths: duel.paths, label: duel.name }; $('win').classList.remove('show'); hud(); } },
+        makeShare: () => ({ text: `Wire Weaver duel on ${duel.label}: me ${mine}, ${duel.name} ${theirs}. ${res === 'win' ? 'I won!' : res === 'tie' ? 'Tie!' : 'Rematch?'}\n${link()}`, card: { mode: 'DUEL', headline: `${mine} vs ${theirs}`, sub: res === 'win' ? 'I won the duel' : res === 'tie' ? 'a tie' : 'rematch?', stars: s, canvas: () => cv } }),
+        shareLabel: 'Share result', needName: true,
+      });
+      if (A.stats) A.stats.win('duel', 'route', { stars: s, score: mine, par: theirs });
+    } else {
+      lastWin = Object.assign({}, common, {
+        title: beat ? 'You beat the machine!' : matched ? 'You matched the machine!' : 'Connected!',
+        msg: (beat ? `Your wiring cost ${cost}. The machine router needed ${par}.`
+          : matched ? `Same cost as the machine router: ${cost}. Can you find something even shorter?`
+          : `Your wiring cost ${cost}. The machine router managed ${par}. Match it for 3 stars.`) + ` Better than ${pct}% of simulated players.`,
+        nextLabel: daily ? 'Home' : 'Next level', next: () => (daily ? A.show('home') : load(level + 1)),
+        extra: { label: 'Watch the machine', fn: () => { replay = { shown: 0 }; $('win').classList.remove('show'); hud(); } },
+        card: { mode: 'ROUTE', headline: `${cost} vs ${par}`, sub: beat ? 'beat the machine router' : 'wiring cost vs machine router', stars: s, canvas: () => cv },
+      });
+      if (linkable()) { lastWin.shareLabel = 'Challenge'; lastWin.needName = true;
+        lastWin.makeShare = () => ({ text: `Wire Weaver ${daily ? 'Daily ' + key : 'Route L' + level}: ${cost} (machine ${par}) ${star}\nBeat me on the same board:\n${link()}`, card: lastWin.card }); }
+      else lastWin.share = `Wire Weaver Route L${level}: ${cost} vs machine ${par} ${star}\n${location.href.split('#')[0]}`;
+    }
     A.win(lastWin);
   }
 
-  return { init, open, close, debug: () => ({ st, puzzle, curLayer, N, view3d, rotateMode, cam,
+  return { init, open, close, debug: () => ({ st, puzzle, curLayer, N, view3d, rotateMode, cam, forceCheck: checkWin,
     screen: nd => { const q = proj().nodeXY(nd), r = cv.getBoundingClientRect(), k = r.width / cv.width; return [r.left + q[0] * k, r.top + q[1] * k]; } }) };
 })();

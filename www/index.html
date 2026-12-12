@@ -223,6 +223,20 @@
   <div class="row"><button class="btn primary" id="chipClose">Back to work</button></div>
 </div></div>
 
+<div class="modal" id="duelm"><div class="card">
+  <h2 id="duelTitle">Challenge!</h2>
+  <p id="duelText"></p>
+  <div class="row"><button class="btn" id="duelWatch">Watch their route</button><button class="btn primary" id="duelAccept">Accept</button></div>
+  <div class="row sub"><button class="btn small" id="duelClose">Not now</button></div>
+</div></div>
+
+<div class="modal" id="namem"><div class="card">
+  <h2>Your name</h2>
+  <p>Friends see this on your challenges. A nickname is fine.</p>
+  <input id="nameInput" maxlength="16" autocomplete="off" autocapitalize="words" placeholder="e.g. Alex">
+  <div class="row"><button class="btn primary" id="nameOk">Save</button></div>
+</div></div>
+
 <canvas id="fx"></canvas>
 
 <script src="route-pack.js"></script>
@@ -234,6 +248,7 @@
 <script src="split-ui.js"></script>
 <script src="place-ui.js"></script>
 <script src="meta.js"></script>
+<script src="duel.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
