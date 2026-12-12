@@ -12,7 +12,8 @@ function replay(P, paths) {
   // no node used twice, never on a blocked cell, pin shafts closed on layer 1
   const seen = new Set();
   st.paths.forEach(p => p.forEach(n => { assert(!seen.has(n), 'overlap'); assert(!P.blocked.includes(n % N), 'on block'); seen.add(n); }));
-  P.pairs.forEach(pr => { assert(!seen.has(N + pr.a) && !seen.has(N + pr.b), 'pin shaft used'); });
+  // a pin post belongs to its own net: nobody else may use either end of it
+  P.pairs.forEach(pr => st.paths.forEach((p, id) => { if (id !== pr.id) p.forEach(n => assert(n % N !== pr.a && n % N !== pr.b, 'foreign pin post used')); }));
   return st;
 }
 let t0 = Date.now(), withVias = 0, machineWins = 0, layered = 0, forced = 0;
@@ -72,34 +73,60 @@ console.log('tutorial levels 6 and 7 are provably impossible on one layer, solve
   assert.strictEqual(W.begin(s, 0, 0), 0);
   assert(!W.extend(s, 0, 5), 'blocked cell');
   assert(!W.extend(s, 0, 2), 'cannot jump');
-  assert(!W.extend(s, 0, N + 0), 'no via on a pin cell');
+  assert(W.extend(s, 0, N + 0), 'a wire may dive at its own pin (pins are posts through both layers)');
+  assert(W.extend(s, 0, 0), 'and come back up (retract)');
   assert(W.extend(s, 0, 1) && W.extend(s, 0, 2));
   assert(!W.extend(s, 0, N + 3), 'cannot jump to layer 1 elsewhere');
   assert(W.extend(s, 0, N + 2), 'via at cell 2');
   assert.strictEqual(W.cost(s), 1 + 1 + W.VIA);
-  assert(!W.extend(s, 0, 3), 'cannot step from layer 1 to layer 0 pin');
   assert(W.extend(s, 0, N + 6) && W.extend(s, 0, N + 7) && W.extend(s, 0, N + 11), 'run along layer 1');
-  // wire 1 runs across layer 0 straight through where wire 0 sits on layer 1: no interaction
-  W.begin(s, 12, 0); [8, 4, 0].forEach(n => W.extend(s, 1, n));   // 0 is a foreign pin
-  assert.deepStrictEqual(s.paths[1], [12, 8, 4], 'foreign pin is closed');
+  // foreign pin is closed on both layers
+  W.begin(s, 12, 0); [8, 4].forEach(n => W.extend(s, 1, n));
+  assert(!W.extend(s, 1, 0) && !W.extend(s, 1, N + 0), 'foreign pin closed on both layers');
   W.begin(s, 12, 0); assert(W.extend(s, 1, 13) && W.extend(s, 1, 14) && W.extend(s, 1, 15));
   assert(W.isConnected(s, 1));
-  // layer-0 crossing cuts: wire 0 has a layer-0 stretch 0,1,2; wire 1 drags a new route over cell 1 on layer 0
-  W.begin(s, 12, 0); [8, 4].forEach(n => W.extend(s, 1, n));
-  assert(W.extend(s, 1, 5) === false, 'blocked cell');
-  // pins' layer-1 shaft is closed
-  W.begin(s, 12, 0); assert(!W.extend(s, 1, N + 12), 'pin shaft closed');
-  // retract by dragging back
-  assert(W.extend(s, 1, 8) && s.paths[1].length === 2, 'retract');
+  // reaching the partner pin from the bottom layer connects too
+  const s4 = W.newState(P); W.begin(s4, 12, 0); W.extend(s4, 1, N + 12); W.extend(s4, 1, N + 13); W.extend(s4, 1, N + 14); W.extend(s4, 1, N + 15);
+  assert(W.isConnected(s4, 1), 'arriving at the partner pin on layer 1 connects');
   // cutting on the same layer
   const s2 = W.newState(P); W.begin(s2, 0, 0); W.extend(s2, 0, 1); W.extend(s2, 0, 2);
   W.begin(s2, 12, 0); W.extend(s2, 1, 8); W.extend(s2, 1, 9);
   W.extend(s2, 1, 10); W.extend(s2, 1, 6); assert(W.extend(s2, 1, 2), 'entering a layer-0 cell used by wire 0 is allowed and cuts it');
   assert.deepStrictEqual(s2.paths[0], [0, 1], 'wire 0 was cut back before cell 2');
-  // via claims the other layer too: a layer-1 crossing of that cell cuts the via wire
-  const s3 = W.newState(P); W.begin(s3, 0, 0); W.extend(s3, 0, 1); W.extend(s3, 0, N + 1);
-  W.begin(s3, 12, 0); W.extend(s3, 1, 8); W.extend(s3, 1, 4);
-  assert.strictEqual(W.viaCount(s3), 1);
+  // begin() finds a wire on either layer when no layer is given
+  const s5 = W.newState(P); W.begin(s5, 0, 0); W.extend(s5, 0, 1); W.extend(s5, 0, N + 1); W.extend(s5, 0, N + 2);
+  assert.strictEqual(W.begin(s5, 2), 0, 'resume by cell from a layer-1 node'); assert.strictEqual(s5.paths[0].length, 4);
+}
+// ---- 3b. automatic tunnelling (drag): the UI's single gesture
+{
+  // wire 0 runs along row 1 (cells 4..7). Wire 1 starts at cell 1 and is dragged straight down column 1 to cell 13.
+  const P = W.finish({ size: 4, layers: 2, blocked: [], seed: 6, pairs: [{ id: 0, a: 4, b: 7 }, { id: 1, a: 1, b: 13 }] });
+  const N = 16, fresh = () => { const s = W.newState(P); W.begin(s, 4, 0); [5, 6, 7].forEach(c => assert(W.drag(s, 0, c))); assert(W.isConnected(s, 0)); W.begin(s, 1, 0); return s; };
+  let s = fresh();
+  assert(W.drag(s, 1, 5), 'dragging onto wire 0 tunnels under it instead of cutting it');
+  assert.deepStrictEqual(s.paths[1], [1, N + 1, N + 5], 'dives at its own pin post and runs under cell 5');
+  assert.deepStrictEqual(s.paths[0], [4, 5, 6, 7], 'wire 0 is untouched');
+  assert(W.drag(s, 1, 9));
+  assert.deepStrictEqual(s.paths[1], [1, N + 1, N + 5, N + 9], 'still under: cell 5 above it is occupied, so it cannot surface yet');
+  assert(W.drag(s, 1, 13));
+  assert.deepStrictEqual(s.paths[1], [1, N + 1, N + 5, N + 9, 9, 13], 'surfaces at cell 9 as soon as the top is free, then reaches its pin');
+  assert(W.isConnected(s, 1) && W.isSolved(s));
+  assert.strictEqual(W.cost(s), 3 + 7, 'wire 0: 3 steps; wire 1: two vias (2 each) + 3 steps');
+  assert(W.drag(s, 1, 9) && W.drag(s, 1, 5), 'dragging back retracts, tunnel and all');
+  assert.deepStrictEqual(s.paths[1], [1, N + 1, N + 5]);
+  assert(W.drag(s, 1, 1) && s.paths[1].length === 1, 'back to the pin removes the whole tunnel');
+  // when a tunnel is impossible the old behaviour remains: cut the wire in the way
+  s = fresh(); s.blockedNodes.add(N + 5);
+  assert(W.drag(s, 1, 5)); assert.deepStrictEqual(s.paths[1], [1, 5]); assert.deepStrictEqual(s.paths[0], [4], 'no room underneath: wire 0 is cut');
+  // a manual dive (stay) keeps the wire on the bottom layer even where the top is free
+  s = fresh(); assert(W.drag(s, 1, 5) && W.drag(s, 1, 9));
+  s = W.newState(P); W.begin(s, 1, 0); W.extend(s, 1, N + 1); assert(W.drag(s, 1, 5, { stay: true }) && W.drag(s, 1, 9, { stay: true }));
+  assert.deepStrictEqual(s.paths[1], [1, N + 1, N + 5, N + 9]);
+  assert(W.drag(s, 1, 13, { stay: true }) && W.isConnected(s, 1), 'stays below and still connects at the partner pin post');
+  // pins of other nets cannot be tunnelled through
+  s = fresh(); W.begin(s, 1, 0); assert(!W.drag(s, 1, 3), 'cell 3 is two steps away: not adjacent');
+  const Q = W.finish({ size: 3, layers: 2, blocked: [], seed: 7, pairs: [{ id: 0, a: 0, b: 2 }, { id: 1, a: 4, b: 8 }] });
+  const sq = W.newState(Q); W.begin(sq, 0, 0); W.drag(sq, 0, 1); assert(!W.drag(sq, 0, 4), 'the pin of another net is a wall on both layers');
 }
 // a change request blocks one node on one layer only
 {

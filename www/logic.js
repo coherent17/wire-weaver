@@ -40,19 +40,20 @@
   function shortest(P, src, dst, occ, id) {
     const N = P.size * P.size, L = P.layers, V = N * L;
     const dist = new Int32Array(V).fill(1e9), prev = new Int32Array(V).fill(-1);
-    const heap = [[0, src]]; dist[src] = 0;
+    const heap = [[0, src]]; dist[src] = 0; let end = -1;
     const push = it => { heap.push(it); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
     const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { let l = 2 * i + 1, r = l + 1, m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
     const free = (node) => {
       const c = node % N, l = (node / N) | 0;
       if (P.blockedSet.has(c)) return false;
-      if (P.pinAt.has(c)) { if (node === dst) return true; return false; } // pin cells are closed to everyone but their own endpoints
+      const owner = P.pinAt.get(c);
+      if (owner !== undefined && owner !== id) return false;          // another net's pin is a post through both layers
       return occ[node] === -1 || occ[node] === id;
     };
     while (heap.length) {
       const [d, u] = pop();
       if (d > dist[u]) continue;
-      if (u === dst) break;
+      if (u === dst || (L === 2 && u === dst + N)) { end = u; break; }   // reaching either end of the partner pin's post connects
       const c = u % N, l = (u / N) | 0, r = Math.floor(c / P.size), cc = c % P.size;
       for (const [dr, dc] of DIRS) {
         const nr = r + dr, nc = cc + dc; if (nr < 0 || nc < 0 || nr >= P.size || nc >= P.size) continue;
@@ -60,13 +61,13 @@
         if (!free(v) || d + 1 >= dist[v]) continue;
         dist[v] = d + 1; prev[v] = u; push([d + 1, v]);
       }
-      if (L === 2 && !P.pinAt.has(c)) {
+      if (L === 2 && (!P.pinAt.has(c) || P.pinAt.get(c) === id)) {
         const v = (1 - l) * N + c;
         if (free(v) && d + VIA < dist[v]) { dist[v] = d + VIA; prev[v] = u; push([d + VIA, v]); }
       }
     }
-    if (dist[dst] >= 1e9) return null;
-    const path = []; for (let n = dst; n !== -1; n = prev[n]) path.push(n);
+    if (end < 0) return null;
+    const path = []; for (let n = end; n !== -1; n = prev[n]) path.push(n);
     return path.reverse();
   }
 
@@ -231,17 +232,19 @@
       paths: puzzle.pairs.map(() => []) };
   }
   function isConnected(state, id) {
-    const p = state.paths[id], pr = state.puzzle.pairs[id];
+    const p = state.paths[id], pr = state.puzzle.pairs[id], N = state.N;
     if (p.length < 2) return false;
-    return (p[0] === pr.a && p[p.length - 1] === pr.b) || (p[0] === pr.b && p[p.length - 1] === pr.a);
+    const first = p[0] % N, last = p[p.length - 1] % N;   // a pin is a post through both layers: reaching either end connects
+    return (first === pr.a && last === pr.b) || (first === pr.b && last === pr.a);
   }
 
   // Start a drag on a pin (always on layer 0) or resume from a wire's node on the given layer.
   // Returns the wire id, or -1.
+  // `layer` may be left out: the wire is then found on whichever layer it passes through the cell (top layer first).
   function begin(state, cellIdx, layer) {
     if (state.pinAt.has(cellIdx)) { const id = state.pinAt.get(cellIdx); state.paths[id] = [cellIdx]; return id; }
-    const node = (layer || 0) * state.N + cellIdx;
-    for (let id = 0; id < state.paths.length; id++) {
+    const nodes = layer == null ? [cellIdx, state.N + cellIdx] : [layer * state.N + cellIdx];
+    for (const node of nodes) for (let id = 0; id < state.paths.length; id++) {
       const p = state.paths[id], i = p.indexOf(node);
       if (i >= 0) { if (isConnected(state, id) && i !== p.length - 1) return -1; state.paths[id] = p.slice(0, i + 1); return id; }
     }
@@ -260,10 +263,10 @@
     const tc = tip % N, tl = Math.floor(tip / N), nc = node % N, nl = Math.floor(node / N);
     if (nl >= state.layers) return false;
     if (nc === tc) {                                    // via
-      if (nl === tl || state.layers < 2 || state.pinAt.has(nc)) return false;
+      if (nl === tl || state.layers < 2) return false;
     } else if (nl !== tl || !adjacent(state.size, tc, nc)) return false;
     if (state.blocked.has(nc) || state.blockedNodes.has(node)) return false;   // blockedNodes: mid-level change requests (one layer only)
-    if (state.pinAt.has(nc)) { if (state.pinAt.get(nc) !== id || nl !== 0) return false; }
+    if (state.pinAt.has(nc) && state.pinAt.get(nc) !== id) return false;   // own pins are open on both layers
     for (let o = 0; o < state.paths.length; o++) {      // crossing on the same layer cuts the other wire
       if (o === id) continue;
       const j = state.paths[o].indexOf(node);
@@ -271,6 +274,40 @@
     }
     p.push(node);
     return true;
+  }
+
+  // Can wire `id` step onto this node without disturbing anyone?
+  function openNode(state, node, id) {
+    const c = node % state.N;
+    if (state.blocked.has(c) || state.blockedNodes.has(node)) return false;
+    const owner = state.pinAt.get(c);
+    if (owner !== undefined && owner !== id) return false;
+    for (let o = 0; o < state.paths.length; o++) if (state.paths[o].includes(node)) return false;
+    return true;
+  }
+  // Drag wire `id` one cell toward `target`, handling layers by itself:
+  //  - free on the current layer: just step
+  //  - blocked by another wire: dive (a via), run underneath, and surface again as soon as the top is free
+  //  - already on this wire: retract
+  //  - nothing works: the classic move, which cuts the wire in the way (or is refused)
+  // opt.stay keeps a wire on the bottom layer (manual dive) instead of surfacing automatically.
+  function drag(state, id, target, opt) {
+    const p = state.paths[id], N = state.N;
+    if (!p.length) return false;
+    const tip = p[p.length - 1], tl = Math.floor(tip / N), tc = tip % N;
+    if (target === tc || !adjacent(state.size, tc, target)) return false;
+    const idx = p.findIndex(nd => nd % N === target);
+    if (idx >= 0) { state.paths[id] = p.slice(0, idx + 1); return true; }      // back over the wire: retract (removes tunnels too)
+    if (isConnected(state, id)) return false;
+    const canVia = state.layers === 2, open = nd => openNode(state, nd, id), stay = !!(opt && opt.stay);
+    if (tl === 1) {
+      if (!stay && canVia && open(tc) && open(target)) { extend(state, id, tc); return extend(state, id, target); }   // surface, then step
+      if (open(N + target)) return extend(state, id, N + target);
+    } else {
+      if (open(target)) return extend(state, id, target);
+      if (canVia && open(N + tc) && open(N + target)) { extend(state, id, N + tc); return extend(state, id, N + target); }   // tunnel under
+    }
+    return extend(state, id, tl * N + target);
   }
 
   const cost = state => state.paths.reduce((s, p) => s + pathCost(p, state.N), 0);
@@ -283,5 +320,5 @@
   }
 
   return { VIA, rng, params, generate, levelFor, dailyLevel, dailySeed, route, finish, needsLayers, pathCost,
-           newState, begin, extend, isConnected, isSolved, cost, wireLength: cost, viaCount, stars, adjacent };
+           newState, begin, extend, drag, openNode, isConnected, isSolved, cost, wireLength: cost, viaCount, stars, adjacent };
 });

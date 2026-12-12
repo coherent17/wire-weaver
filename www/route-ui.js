@@ -4,7 +4,7 @@ const RouteUI = (function () {
   const COLORS = ['#ff6b8b', '#5eead4', '#fbbf24', '#818cf8', '#fb923c', '#c084fc', '#4ade80', '#e2e8f0', '#38bdf8', '#a3e635'];
   let A, $, cv, ctx, stage, puzzle, st, active = -1, selected = -1, cell = 0, N = 0, level = 1, daily = false;
   let solvedShown = false, raf = 0, running = false, ripples = [], wasLinked = [], curLayer = 0, replay = null, lastWin = null, last = 0;
-  let view3d = false, rotateMode = false, tap = null, holdNear = false;
+  let view3d = false, rotateMode = false, lock = [];   // lock[id]: wire kept on the bottom layer by a manual dive
   let eco = false, ecoDone = false, ecoFlash = null, shake = 0, power = null, bursts = [], lastAction = 0, lastCutSay = 0, said = {}, sayT = 0, startT = 0;
   const pick = a => a[Math.floor(Math.random() * a.length)];
   // Your manager: the comedy of a chip deadline
@@ -65,7 +65,7 @@ const RouteUI = (function () {
   }
   function reset() {
     st = WW.newState(puzzle); N = puzzle.size * puzzle.size;
-    active = -1; selected = -1; solvedShown = false; ripples = []; replay = null; curLayer = 0; tap = null; holdNear = false;
+    active = -1; selected = -1; solvedShown = false; ripples = []; replay = null; curLayer = 0; lock = puzzle.pairs.map(() => false);
     // layered boards open in 3D (you route directly on the stacked layers); big boards default to flat 2D
     const pref = A.save.view;
     view3d = puzzle.layers === 2 && (pref ? pref === '3d' : puzzle.size <= 6); rotateMode = false;
@@ -107,7 +107,7 @@ const RouteUI = (function () {
           else if (emph) {
             ctx.shadowColor = col; ctx.shadowBlur = cell * 0.45; ctx.strokeStyle = col; ctx.lineWidth = cell * 0.3; trace();
             ctx.shadowBlur = 0; ctx.strokeStyle = 'rgba(255,255,255,.38)'; ctx.lineWidth = cell * 0.07; trace();
-          } else { ctx.globalAlpha = 0.3; ctx.strokeStyle = col; ctx.lineWidth = cell * 0.14; trace(); ctx.globalAlpha = 1; }
+          } else { ctx.globalAlpha = 0.6; ctx.strokeStyle = col; ctx.lineWidth = cell * 0.15; ctx.setLineDash([cell * 0.2, cell * 0.14]); trace(); ctx.setLineDash([]); ctx.globalAlpha = 1; }   // tunnels run dashed underneath
         }
         run = [];
       };
@@ -225,7 +225,7 @@ const RouteUI = (function () {
   // ---- 3D: both layers as stacked boards. You can route directly on them; Rotate spins the chip ----
   function set3D(on, user) {
     if (puzzle.layers < 2 || (on && active >= 0)) return;
-    view3d = on; rotateMode = false; cam.drag = null; cam.touched = performance.now(); tap = null;
+    view3d = on; rotateMode = false; cam.drag = null; cam.touched = performance.now();
     if (user) { A.save.view = on ? '3d' : '2d'; A.persist(); }
     syncButtons(); hud();
   }
@@ -249,15 +249,15 @@ const RouteUI = (function () {
     };
     const wc = c => [((c % n) + 0.5) / n * 2 * HALF - HALF, (Math.floor(c / n) + 0.5) / n * 2 * HALF - HALF];
     const nodeXY = nd => { const [x, y] = wc(cellOf(nd)); return pr(x, y, zOf(layerOf(nd))); };
-    return { n, W, base, HALF, zOf, pr, wc, nodeXY };
+    // inverse of pr for a point known to lie on the plane at height z: where on the board is this screen pixel?
+    const unproject = (sx, sy, z) => {
+      const c0 = W / 2 + W * 0.03, sc = (F + sn * (sy - c0) / ct) / (D - z / ct);
+      const X = (sx - W / 2) / sc, Y = ((sy - c0) / sc + z * sn) / ct;
+      return [X * cyaw + Y * syaw, -X * syaw + Y * cyaw];
+    };
+    return { n, W, base, HALF, zOf, pr, wc, nodeXY, unproject };
   }
-  // where a wire's tip could dive to (the same cell on the other layer), or null when a via is not possible there
-  function diveNode(id) {
-    const p = st.paths[id]; if (puzzle.layers < 2 || !p.length || WW.isConnected(st, id)) return null;
-    const tip = p[p.length - 1], tc = cellOf(tip), other = (1 - layerOf(tip)) * N + tc;
-    if (puzzle.pinAt.has(tc) || st.blocked.has(tc) || st.blockedNodes.has(other)) return null;
-    return { node: other, undo: p.length > 1 && p[p.length - 2] === other };
-  }
+
   function draw3D(t) {
     const P = proj(), n = P.n, W = P.W, base = P.base, HALF = P.HALF, zOf = P.zOf, pr = P.pr, wc = P.wc;
     ctx.clearRect(0, 0, W, W);
@@ -330,28 +330,11 @@ const RouteUI = (function () {
         if (done) { ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = base * 0.045; ctx.beginPath(); ctx.arc(p[0], p[1], r + base * 0.08 * p[2], 0, 7); ctx.stroke(); }
       });
     });
-    // the wire you are drawing: glowing head, a dashed post to the layer below/above, and a handle to tap
-    if (!replay && !power) {
-      if (active >= 0 && st.paths[active].length) {
-        const q = P.nodeXY(st.paths[active][st.paths[active].length - 1]);
-        ctx.fillStyle = '#fff'; ctx.shadowColor = COLORS[active % COLORS.length]; ctx.shadowBlur = base * 0.6;
-        ctx.beginPath(); ctx.arc(q[0], q[1], base * q[2] * (0.13 + 0.02 * Math.sin(t * 10)), 0, 7); ctx.fill(); ctx.shadowBlur = 0;
-      }
-      const sid = active >= 0 ? active : selected, dv = sid >= 0 ? diveNode(sid) : null;
-      if (dv) {
-        const tipNode = st.paths[sid][st.paths[sid].length - 1], a = P.nodeXY(tipNode), b = P.nodeXY(dv.node), pulse = 0.5 + 0.5 * Math.sin(t * 5);
-        ctx.setLineDash([base * 0.1, base * 0.1]); ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = base * 0.05;
-        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.setLineDash([]);
-        ctx.strokeStyle = `rgba(255,255,255,${0.6 + 0.4 * pulse})`; ctx.lineWidth = base * 0.05;
-        ctx.beginPath(); ctx.arc(a[0], a[1], base * a[2] * (0.24 + 0.05 * pulse), 0, 7); ctx.stroke();
-        const down = layerOf(dv.node) === 1, r2 = base * b[2] * 0.3;
-        ctx.fillStyle = 'rgba(8,12,30,.92)'; ctx.strokeStyle = '#fff'; ctx.lineWidth = base * 0.05;
-        ctx.beginPath(); ctx.arc(b[0], b[1], r2, 0, 7); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#fff'; ctx.beginPath();   // arrow: down = dive, up = surface/undo
-        const dy = down ? 1 : -1; ctx.moveTo(b[0] - r2 * 0.45, b[1] - dy * r2 * 0.25); ctx.lineTo(b[0] + r2 * 0.45, b[1] - dy * r2 * 0.25); ctx.lineTo(b[0], b[1] + dy * r2 * 0.5); ctx.closePath(); ctx.fill();
-        ctx.font = `800 ${base * 0.24}px ui-rounded, system-ui, sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-        ctx.fillStyle = '#fff'; ctx.fillText(dv.undo ? 'UNDO' : down ? 'DIVE' : 'SURFACE', b[0] + r2 * 1.25, b[1]);
-      }
+    // glowing head on the wire you are drawing
+    if (!replay && !power && active >= 0 && st.paths[active].length) {
+      const q = P.nodeXY(st.paths[active][st.paths[active].length - 1]);
+      ctx.fillStyle = '#fff'; ctx.shadowColor = COLORS[active % COLORS.length]; ctx.shadowBlur = base * 0.6;
+      ctx.beginPath(); ctx.arc(q[0], q[1], base * q[2] * (0.13 + 0.02 * Math.sin(t * 10)), 0, 7); ctx.fill(); ctx.shadowBlur = 0;
     }
     // effects on top of the boards
     if (ecoFlash && t - ecoFlash.t0 < 2.4) {
@@ -416,25 +399,24 @@ const RouteUI = (function () {
     const two = puzzle.layers === 2;
     $('r-sub').textContent = replay ? 'The machine\u2019s routing' : view3d ? (rotateMode ? '3D \u00b7 rotating' : '3D routing') : two ? (daily ? 'Daily \u00b7 ' : '') + (curLayer === 0 ? 'Layer 1 \u00b7 top' : 'Layer 2 \u00b7 bottom') : daily ? 'Daily challenge' : 'Beat the machine';
     let tip = 'Drag from a pin to its partner';
-    if (puzzle.layers === 2) tip = level === 6 && !daily ? 'Pins block each other on one layer. Tap VIA to dive under a wire (costs 2).'
-      : 'Tap VIA while dragging to switch layers. A via costs 2.';
-    if (view3d) tip = rotateMode ? 'Drag to rotate the chip. Tap Draw to go back to routing.'
-      : level === 6 && !daily ? 'Pins block each other on one layer. Tap the glowing tip to dive to the layer below (costs 2).'
-      : 'Drag from a pin. Tap the glowing tip to dive to the other layer. A via costs 2.';
+    if (puzzle.layers === 2) tip = level === 6 && !daily ? 'Wires can\u2019t touch. Drag straight across another wire and it tunnels underneath (a tunnel costs 4).'
+      : 'Drag across a wire to tunnel under it. A tunnel costs 4, so cross sparingly.';
+    if (view3d && rotateMode) tip = 'Drag to rotate the chip. Tap Draw to go back to routing.';
+    const sid = active >= 0 ? active : selected;
+    $('r-via').textContent = sid >= 0 && st.paths[sid].length && layerOf(st.paths[sid][st.paths[sid].length - 1]) === 1 ? 'Surface' : 'Dive';
     $('r-tip').textContent = tip;
   }
   function flashTip(msg) { $('r-tip').textContent = msg; setTimeout(() => { if (running) hud(); }, 2200); }
 
-  // Switch the selected wire's tip to the other layer (or undo a via it just made).
+  // Manual control for experts: dive and STAY on the bottom layer, or come back up. Normal play never needs it,
+  // because dragging across a wire tunnels automatically.
   function doVia() {
     if (!puzzle || puzzle.layers < 2 || replay || solvedShown) return;
     const id = active >= 0 ? active : selected;
-    if (id >= 0 && st.paths[id].length && !WW.isConnected(st, id)) {
-      const tip = st.paths[id][st.paths[id].length - 1], tl = layerOf(tip);
-      if (WW.extend(st, id, (1 - tl) * N + cellOf(tip))) { curLayer = 1 - tl; if (view3d && active >= 0) holdNear = true; FX.flip(); hud(); if (!said.via) { said.via = 1; say(pick(BOSS.via)); } return; }
-      FX.nope(); flashTip('No via here. Pins and blocked cells cannot hold one.'); return;
-    }
-    setLayer(1 - curLayer); FX.tick();
+    if (id < 0 || !st.paths[id].length || WW.isConnected(st, id)) { flashTip('Draw a wire first. Dive keeps it on the bottom layer.'); return; }
+    const p = st.paths[id], tip = p[p.length - 1], tl = layerOf(tip), tc = cellOf(tip);
+    if (WW.extend(st, id, (1 - tl) * N + tc)) { lock[id] = tl === 0; FX.flip(); hud(); if (!said.via) { said.via = 1; say(pick(BOSS.via)); } return; }
+    FX.nope(); flashTip('Cannot switch layers here: something is in the way.');
   }
 
   // A change request lands mid-level. It blocks one routing node (a cell on ONE layer) that the machine's own
@@ -466,21 +448,29 @@ const RouteUI = (function () {
     if (x < 0 || y < 0 || x >= 1 || y >= 1) return -1;
     return Math.floor(y * puzzle.size) * puzzle.size + Math.floor(x * puzzle.size);
   }
+  // 3D: the finger touches the TOP board, so find the cell under it (the wire tunnels below by itself)
+  function cellAt3(e) {
+    const r = cv.getBoundingClientRect(), k = cv.width / r.width, P = proj();
+    const [x, y] = P.unproject((e.clientX - r.left) * k, (e.clientY - r.top) * k, P.zOf(0));
+    const col = Math.floor((x + P.HALF) / (2 * P.HALF) * P.n), row = Math.floor((y + P.HALF) / (2 * P.HALF) * P.n);
+    return col < 0 || row < 0 || col >= P.n || row >= P.n ? -1 : row * P.n + col;
+  }
+  const touchCell = e => (view3d ? cellAt3(e) : cellAt(e));
+
   function down(e) {
     FX.unlock(); lastAction = performance.now();
     if (view3d && rotateMode) { cv.setPointerCapture(e.pointerId); cam.drag = { x: e.clientX, y: e.clientY, t: performance.now() }; cam.vyaw = 0; cam.touched = performance.now(); return; }
     if (replay || solvedShown) return;
-    if (view3d) return down3(e);
     cv.setPointerCapture(e.pointerId);
-    const c = cellAt(e); if (c < 0) return;
-    active = WW.begin(st, c, curLayer);
-    if (active >= 0) { selected = active; const p = st.paths[active]; curLayer = layerOf(p[p.length - 1]); FX.tick(); }
+    const c = touchCell(e); if (c < 0) return;
+    active = WW.begin(st, c);          // a pin, or any wire passing through this cell on either layer
+    if (active >= 0) { selected = active; lock[active] = false; FX.tick(); }
     hud();
   }
 
-  // a step of routing finished: update layer view, links, sparks, manager lines, ECO, win
-  function afterStep(lensBefore) {
-    const p = active >= 0 ? st.paths[active] : []; if (p.length) curLayer = layerOf(p[p.length - 1]);
+  // a step of routing finished: links, sparks, manager lines, ECO, win
+  function afterStep(lensBefore, viasBefore) {
+    if (active >= 0 && lock[active]) { const p = st.paths[active]; if (p.length && layerOf(p[p.length - 1]) === 0) lock[active] = false; }
     const linkedNow = puzzle.pairs.filter(pr => WW.isConnected(st, pr.id)).length;
     puzzle.pairs.forEach(pr => {
       const now = WW.isConnected(st, pr.id);
@@ -495,6 +485,7 @@ const RouteUI = (function () {
       }
       wasLinked[pr.id] = now;
     });
+    if (WW.viaCount(st) > viasBefore) { FX.flip(); if (!said.via) { said.via = 1; say(pick(BOSS.via)); } }   // it just tunnelled
     if (st.paths.some((q, id) => id !== active && q.length < lensBefore[id]) && performance.now() - lastCutSay > 7000) { lastCutSay = performance.now(); say(pick(BOSS.cut)); }
     if (eco && !ecoDone && linkedNow >= Math.ceil(puzzle.pairs.length / 2) && linkedNow < puzzle.pairs.length) triggerEco();
     hud(); checkWin();
@@ -507,72 +498,21 @@ const RouteUI = (function () {
       cam.yaw += dx * 0.009; cam.tilt = Math.max(0.08, Math.min(1.45, cam.tilt + dy * 0.006));
       cam.vyaw = Math.max(-6, Math.min(6, (dx * 0.009) / dt)); cam.drag = { x: e.clientX, y: e.clientY, t: now }; cam.touched = now; return;
     }
-    if (view3d) return move3(e);
     if (active < 0) return;
-    const c = cellAt(e); if (c < 0) return;
-    const n = puzzle.size, lensBefore = st.paths.map(p => p.length); lastAction = performance.now();
+    const c = touchCell(e); if (c < 0) return;
+    const n = puzzle.size, lensBefore = st.paths.map(p => p.length), viasBefore = WW.viaCount(st); lastAction = performance.now();
     for (let guard = 0; guard < 24; guard++) {   // walk cell by cell so a fast swipe cannot skip a neighbour
-      const p = st.paths[active], tip = p[p.length - 1], tl = layerOf(tip), cur = cellOf(tip);
+      const p = st.paths[active], cur = cellOf(p[p.length - 1]);
       if (cur === c) break;
       const cr = Math.floor(cur / n), cc = cur % n, tr = Math.floor(c / n), tc = c % n;
       const next = Math.abs(tr - cr) >= Math.abs(tc - cc) ? (cr + Math.sign(tr - cr)) * n + cc : cr * n + cc + Math.sign(tc - cc);
-      if (!WW.extend(st, active, tl * N + next)) break;
+      if (!WW.drag(st, active, next, { stay: lock[active] })) break;
     }
-    afterStep(lensBefore);
+    afterStep(lensBefore, viasBefore);
   }
   function up() {
     if (view3d && rotateMode) { cam.drag = null; cam.touched = performance.now(); return; }
-    if (view3d) return up3();
     active = -1; hud();
-  }
-
-  // ---- routing on the 3D view: nodes are picked by where they appear on screen ----
-  const fingerPx = e => { const r = cv.getBoundingClientRect(), k = cv.width / r.width; return [(e.clientX - r.left) * k, (e.clientY - r.top) * k]; };
-  function down3(e) {
-    cv.setPointerCapture(e.pointerId);
-    holdNear = false;
-    const P = proj(), [fx, fy] = fingerPx(e), R = P.base * 0.55, near = nd => { const q = P.nodeXY(nd); return Math.hypot(fx - q[0], fy - q[1]) / q[2]; };
-    tap = null;
-    if (selected >= 0 && st.paths[selected].length && !WW.isConnected(st, selected)) {
-      const tip = st.paths[selected][st.paths[selected].length - 1], dv = diveNode(selected);
-      if (dv && near(dv.node) < R * 0.9) { tap = { x: fx, y: fy, t: performance.now(), marker: true }; return; }   // the dive handle: a tap dives
-      if (near(tip) < R) tap = { x: fx, y: fy, t: performance.now() };                                          // the tip: a tap dives, a drag continues
-    }
-    let best = null, bd = 1e9;
-    puzzle.pairs.forEach(pr => [pr.a, pr.b].forEach(c => { const d = near(c); if (d < bd) { bd = d; best = { cell: c, layer: 0 }; } }));
-    st.paths.forEach(p => p.forEach(nd => { const d = near(nd); if (d < bd) { bd = d; best = { cell: cellOf(nd), layer: layerOf(nd) }; } }));
-    if (!best || bd >= R) { tap = null; return; }
-    active = WW.begin(st, best.cell, best.layer);
-    if (active >= 0) { selected = active; FX.tick(); } else tap = null;
-    hud();
-  }
-  function move3(e) {
-    const P = proj(), [fx, fy] = fingerPx(e);
-    if (tap && Math.hypot(fx - tap.x, fy - tap.y) > P.base * 0.3) tap = null;   // moved: it is a drag, not a tap
-    if (active < 0) return;
-    lastAction = performance.now();
-    if (holdNear) {   // a dive just moved the tip to the other layer; ignore the finger until it gets there (else it would undo the via)
-      const tq = P.nodeXY(st.paths[active][st.paths[active].length - 1]);
-      if (Math.hypot(fx - tq[0], fy - tq[1]) / tq[2] < P.base * 0.5) holdNear = false; else return;
-    }
-    const n = puzzle.size, lensBefore = st.paths.map(p => p.length);
-    for (let guard = 0; guard < 8; guard++) {
-      const p = st.paths[active], tip = p[p.length - 1], tl = layerOf(tip), tc = cellOf(tip), r = Math.floor(tc / n), c = tc % n, cands = [];
-      [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dr, dc]) => { const nr = r + dr, nc = c + dc; if (nr >= 0 && nc >= 0 && nr < n && nc < n) cands.push(tl * N + nr * n + nc); });
-      // no via here on purpose: dragging past a neighbour on the way to the other layer would be ambiguous, so diving is a deliberate tap
-      if (p.length > 1) cands.push(p[p.length - 2]);                                       // dragging back retracts (also undoes a via)
-      const dist = nd => { const q = P.nodeXY(nd); return Math.hypot(fx - q[0], fy - q[1]) / q[2]; }, tipD = dist(tip);
-      const ranked = [...new Set(cands)].map(nd => [dist(nd), nd]).sort((a, b) => a[0] - b[0]);
-      let moved = false;
-      for (const [d, nd] of ranked) { if (d >= P.base * 0.62 || d >= tipD * 0.95) break; if (WW.extend(st, active, nd)) { moved = true; break; } }
-      if (!moved) break;
-    }
-    afterStep(lensBefore);
-  }
-  function up3() {
-    const wasTap = tap && performance.now() - tap.t < 650; tap = null; active = -1; holdNear = false;
-    if (wasTap) doVia();
-    hud();
   }
 
   function checkWin() {
