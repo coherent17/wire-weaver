@@ -1,6 +1,6 @@
 // Offline cache. Bump CACHE when shipping a new version so players get updates.
-const CACHE = 'wire-weaver-v1';
-const FILES = ['./', 'index.html', 'logic.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'wire-weaver-v2';
+const FILES = ['./', 'index.html', 'style.css', 'logic.js', 'partition.js', 'fx.js', 'route-ui.js', 'split-ui.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
