@@ -3,8 +3,8 @@
 const RouteUI = (function () {
   const COLORS = ['#ff6b8b', '#5eead4', '#fbbf24', '#818cf8', '#fb923c', '#c084fc', '#4ade80', '#e2e8f0', '#38bdf8', '#a3e635'];
   let A, $, cv, ctx, stage, puzzle, st, active = -1, selected = -1, cell = 0, N = 0, level = 1, daily = false;
-  let solvedShown = false, raf = 0, running = false, ripples = [], wasLinked = [], curLayer = 0, replay = null, lastWin = null, last = 0, duel = null;
-  let view3d = false, rotateMode = false, lock = [];   // lock[id]: wire kept on the bottom layer by a manual dive
+  let solvedShown = false, raf = 0, running = false, ripples = [], wasLinked = [], nextLayer = 0, tint = 0, blockedFlash = null, replay = null, lastWin = null, last = 0, duel = null;
+  let view3d = false, rotateMode = false, lock = [];   // lock[id]: wire held on the bottom layer because the player chose Bottom
   let eco = false, ecoDone = false, ecoFlash = null, shake = 0, power = null, bursts = [], lastAction = 0, lastCutSay = 0, said = {}, sayT = 0, startT = 0;
   const pick = a => a[Math.floor(Math.random() * a.length)];
   // Your manager: the comedy of a chip deadline
@@ -38,9 +38,9 @@ const RouteUI = (function () {
     cv.addEventListener('pointercancel', up);
     $('r-reset').onclick = () => reset();
     // pointerdown (not click) so a second thumb can press it while the first finger is still dragging
-    $('r-via').addEventListener('pointerdown', e => { e.preventDefault(); doVia(); });
-    $('r-layer').addEventListener('pointerdown', e => { e.preventDefault(); setLayer(1 - curLayer); FX.tick(); });
-    window.addEventListener('keydown', e => { if (running && e.code === 'Space') { e.preventDefault(); doVia(); } });
+    // the layer panel (pointerdown, so a second thumb can use it while the first finger is still dragging)
+    [$('r-up'), $('r-down')].forEach(b => b.addEventListener('pointerdown', e => { e.preventDefault(); chooseLayer(+b.dataset.l); }));
+    window.addEventListener('keydown', e => { if (running && e.code === 'Space') { e.preventDefault(); chooseLayer(1 - layerNow()); } });
     $('r-3d').addEventListener('pointerdown', e => { e.preventDefault(); set3D(!view3d, true); FX.tick(); });
     $('r-rotate').addEventListener('pointerdown', e => { e.preventDefault(); rotateMode = !rotateMode; cam.touched = performance.now(); syncButtons(); hud(); FX.tick(); });
     $('r-chip').onclick = () => A.picker({ title: 'Route levels', unlocked: A.save.level, best: A.save.best, current: level, onPick: load });
@@ -67,7 +67,7 @@ const RouteUI = (function () {
   }
   function reset() {
     st = WW.newState(puzzle); N = puzzle.size * puzzle.size;
-    active = -1; selected = -1; solvedShown = false; ripples = []; replay = null; lastWin = null; curLayer = 0; lock = puzzle.pairs.map(() => false);
+    active = -1; selected = -1; solvedShown = false; ripples = []; replay = null; lastWin = null; nextLayer = 0; tint = 0; blockedFlash = null; lock = puzzle.pairs.map(() => false);
     // layered boards open in 3D (you route directly on the stacked layers); big boards default to flat 2D
     const pref = A.save.view;
     view3d = puzzle.layers === 2 && (pref ? pref === '3d' : puzzle.size <= 6); rotateMode = false;
@@ -95,6 +95,13 @@ const RouteUI = (function () {
   }
   const ctr = i => [((i % puzzle.size) + 0.5) * cell, (Math.floor(i / puzzle.size) + 0.5) * cell];
   const layerOf = n => Math.floor(n / N), cellOf = n => n % N;
+  // The layer the player is working on: the tip of the wire they touched last (so automatic tunnels show up live),
+  // otherwise the layer chosen for the next wire.
+  function layerNow() {
+    const sid = active >= 0 ? active : selected;
+    if (sid >= 0 && st.paths[sid].length && !WW.isConnected(st, sid)) return layerOf(st.paths[sid][st.paths[sid].length - 1]);
+    return nextLayer;
+  }
 
   // ---- drawing ----
   function drawLayer(paths, layer, emph) {
@@ -108,6 +115,7 @@ const RouteUI = (function () {
           const trace = () => { ctx.beginPath(); run.forEach((c, i) => { const [x, y] = ctr(c); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.stroke(); };
           if (run.length === 1) { const [x, y] = ctr(run[0]); ctx.fillStyle = col; ctx.globalAlpha = emph ? 1 : 0.3; ctx.beginPath(); ctx.arc(x, y, cell * (emph ? 0.15 : 0.08), 0, 7); ctx.fill(); ctx.globalAlpha = 1; }
           else if (emph) {
+            if (layer === 1) { ctx.globalAlpha = 0.32; ctx.strokeStyle = '#a78bfa'; ctx.lineWidth = cell * 0.5; trace(); ctx.globalAlpha = 1; }   // violet halo: this wire is under
             ctx.shadowColor = col; ctx.shadowBlur = cell * 0.45; ctx.strokeStyle = col; ctx.lineWidth = cell * 0.3; trace();
             ctx.shadowBlur = 0; ctx.strokeStyle = 'rgba(255,255,255,.38)'; ctx.lineWidth = cell * 0.07; trace();
           } else { ctx.globalAlpha = 0.6; ctx.strokeStyle = col; ctx.lineWidth = cell * 0.15; ctx.setLineDash([cell * 0.2, cell * 0.14]); trace(); ctx.setLineDash([]); ctx.globalAlpha = 1; }   // tunnels run dashed underneath
@@ -122,10 +130,10 @@ const RouteUI = (function () {
   function draw(t) {
     if (!cell) return;
     if (view3d) return draw3D(t);
-    const n = puzzle.size, W = cv.width, two = puzzle.layers === 2;
+    const n = puzzle.size, W = cv.width, two = puzzle.layers === 2, vl = two ? layerNow() : 0;
     ctx.clearRect(0, 0, W, W);
     if (shake > 0) { ctx.save(); ctx.translate((Math.random() - 0.5) * cell * 0.22 * shake, (Math.random() - 0.5) * cell * 0.22 * shake); }
-    if (two && curLayer === 1) { ctx.fillStyle = 'rgba(80,110,255,.11)'; ctx.fillRect(0, 0, W, W); }
+    if (two && tint > 0.01) { ctx.fillStyle = `rgba(120,100,255,${0.15 * tint})`; ctx.fillRect(0, 0, W, W); }   // the whole board tints violet while you are on the bottom layer
     ctx.fillStyle = 'rgba(255,255,255,.11)';
     for (let i = 0; i < n * n; i++) { const [x, y] = ctr(i); ctx.beginPath(); ctx.arc(x, y, cell * 0.045, 0, 7); ctx.fill(); }
     st.blocked.forEach(b => {
@@ -138,7 +146,7 @@ const RouteUI = (function () {
     });
 
     st.blockedNodes.forEach(nd => {
-      const [x, y] = ctr(cellOf(nd)), sz = cell * 0.8, here = !two || layerOf(nd) === curLayer;
+      const [x, y] = ctr(cellOf(nd)), sz = cell * 0.8, here = !two || layerOf(nd) === vl;
       ctx.globalAlpha = here ? 1 : 0.35;
       ctx.fillStyle = 'rgba(255,107,107,.16)'; ctx.strokeStyle = 'rgba(255,107,107,.75)'; ctx.lineWidth = cell * 0.04;
       ctx.beginPath(); ctx.roundRect(x - sz / 2, y - sz / 2, sz, sz, cell * 0.16); ctx.fill(); ctx.stroke();
@@ -151,10 +159,14 @@ const RouteUI = (function () {
       ctx.font = `800 ${cell * 0.22}px ui-rounded, system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillStyle = `rgba(255,140,140,${1 - p / 2.6})`; ctx.fillText(two && layerOf(ecoFlash.node) === 1 ? 'ECO \u00b7 L2' : 'ECO', Math.max(cell * 0.7, Math.min(W - cell * 0.7, x)), Math.max(cell * 0.3, y - cell * 0.62));
     }
+    if (blockedFlash && t - blockedFlash.t0 < 1.3) {   // the cell that stopped a layer change
+      const [x, y] = ctr(blockedFlash.cell), p = (t - blockedFlash.t0) / 1.3;
+      ctx.strokeStyle = `rgba(251,191,36,${1 - p})`; ctx.lineWidth = cell * 0.07; ctx.beginPath(); ctx.arc(x, y, cell * (0.3 + 0.45 * p), 0, 7); ctx.stroke();
+    }
     const paths = replay ? replayPaths() : st.paths;
     const connected = paths.map((p, id) => replay ? p.length === replaySrc()[id].length : WW.isConnected(st, id));
-    if (two) drawLayer(paths, 1 - curLayer, false);
-    drawLayer(paths, curLayer, true);
+    if (two) drawLayer(paths, 1 - vl, false);
+    drawLayer(paths, vl, true);
 
     // vias: a ring where a wire passes between layers
     if (two) paths.forEach((p, id) => {
@@ -176,7 +188,7 @@ const RouteUI = (function () {
       ctx.beginPath(); ctx.arc(x, y, cell * (0.2 + 0.05 * Math.sin(t * 6)), 0, 7); ctx.stroke();
     }
     // pins (on the surface layer; dimmed when looking at the bottom layer)
-    ctx.globalAlpha = two && curLayer === 1 ? 0.45 : 1;
+    ctx.globalAlpha = two && vl === 1 ? 0.45 : 1;
     puzzle.pairs.forEach(pr => {
       const col = COLORS[pr.id % COLORS.length], linked = connected[pr.id];
       [pr.a, pr.b].forEach(c => {
@@ -235,8 +247,7 @@ const RouteUI = (function () {
   function syncButtons() {
     const two = puzzle.layers === 2;
     $('r-3d').style.display = two ? '' : 'none'; $('r-3d').textContent = view3d ? '2D' : '3D';
-    $('r-via').style.display = two ? '' : 'none';
-    $('r-layer').style.display = two && !view3d ? '' : 'none';
+    $('r-elev').style.display = two ? '' : 'none';
     $('r-rotate').style.display = two && view3d ? '' : 'none';
     $('r-rotate').classList.toggle('violet', rotateMode); $('r-rotate').textContent = rotateMode ? 'Draw' : 'Rotate';
   }
@@ -338,6 +349,7 @@ const RouteUI = (function () {
       const q = P.nodeXY(st.paths[active][st.paths[active].length - 1]);
       ctx.fillStyle = '#fff'; ctx.shadowColor = COLORS[active % COLORS.length]; ctx.shadowBlur = base * 0.6;
       ctx.beginPath(); ctx.arc(q[0], q[1], base * q[2] * (0.13 + 0.02 * Math.sin(t * 10)), 0, 7); ctx.fill(); ctx.shadowBlur = 0;
+      if (layerOf(st.paths[active][st.paths[active].length - 1]) === 1) { const tx = 'UNDER', w = ctx.measureText(tx).width; ctx.font = `800 ${base * 0.24}px ui-rounded, system-ui, sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; const ww = ctx.measureText(tx).width + base * 0.3; ctx.fillStyle = 'rgba(167,139,250,.95)'; ctx.beginPath(); ctx.roundRect(q[0] + base * 0.2, q[1] - base * 0.45, ww, base * 0.36, base * 0.18); ctx.fill(); ctx.fillStyle = '#1a1040'; ctx.fillText(tx, q[0] + base * 0.35, q[1] - base * 0.27); }
     }
     // effects on top of the boards
     if (ecoFlash && t - ecoFlash.t0 < 2.4) {
@@ -374,6 +386,7 @@ const RouteUI = (function () {
     if (!running) return;
     const t = ms / 1000, dt = last ? Math.min(0.05, t - last) : 0.016; last = t;
     shake = Math.max(0, shake - dt * 2.2);
+    if (puzzle && puzzle.layers === 2 && st) tint += ((layerNow() === 1 ? 1 : 0) - tint) * (1 - Math.exp(-dt * 9));
     if (!solvedShown && !replay && !rotateMode && performance.now() - lastAction > 17000) { lastAction = performance.now(); say(pick(BOSS.idle)); }
     if (view3d && rotateMode && !cam.drag) {   // in Rotate mode: coast after a flick, then drift slowly when left alone
       cam.yaw += cam.vyaw * dt; cam.vyaw *= Math.pow(0.04, dt);
@@ -387,7 +400,6 @@ const RouteUI = (function () {
     draw(t); raf = requestAnimationFrame(loop);
   }
 
-  function setLayer(l) { curLayer = l; hud(); }
   function hud() {
     $('r-lvl').textContent = level;
     const b = A.save.best[level];
@@ -399,28 +411,41 @@ const RouteUI = (function () {
     const linked = puzzle.pairs.map(p => WW.isConnected(st, p.id));
     $('r-conn').textContent = linked.filter(Boolean).length + '/' + puzzle.pairs.length;
     [...$('r-dots').children].forEach((d, i) => d.classList.toggle('on', linked[i]));
-    $('r-layer').textContent = 'Layer ' + (curLayer + 1);
     const two = puzzle.layers === 2;
-    $('r-sub').textContent = replay ? (replay.label ? replay.label + '\u2019s routing' : 'The machine\u2019s routing') : duel ? 'Duel vs ' + duel.name + ' \u00b7 ' + duel.cost : view3d ? (rotateMode ? '3D \u00b7 rotating' : '3D routing') : two ? (daily ? 'Daily \u00b7 ' : '') + (curLayer === 0 ? 'Layer 1 \u00b7 top' : 'Layer 2 \u00b7 bottom') : daily ? 'Daily challenge' : 'Beat the machine';
+    $('r-sub').textContent = replay ? (replay.label ? replay.label + '\u2019s routing' : 'The machine\u2019s routing') : duel ? 'Duel vs ' + duel.name + ' \u00b7 ' + duel.cost : view3d ? (rotateMode ? '3D \u00b7 rotating' : '3D routing') : two ? (daily ? 'Daily \u00b7 ' : '') + (layerNow() === 0 ? 'Layer 1 \u00b7 top' : 'Layer 2 \u00b7 bottom') : daily ? 'Daily challenge' : 'Beat the machine';
     let tip = 'Drag from a pin to its partner';
-    if (puzzle.layers === 2) tip = level === 6 && !daily ? 'Wires can\u2019t touch. Drag straight across another wire and it tunnels underneath (a tunnel costs 4).'
-      : 'Drag across a wire to tunnel under it. A tunnel costs 4, so cross sparingly.';
+    if (puzzle.layers === 2) tip = level === 6 && !duel && !daily ? 'Wires can\u2019t touch. Drag across the other wire and yours dives underneath. The panel shows which layer it is on.'
+      : 'Drag across a wire to go under it. Tap Top or Bottom to choose the layer yourself.';
     if (view3d && rotateMode) tip = 'Drag to rotate the chip. Tap Draw to go back to routing.';
-    const sid = active >= 0 ? active : selected;
-    $('r-via').textContent = sid >= 0 && st.paths[sid].length && layerOf(st.paths[sid][st.paths[sid].length - 1]) === 1 ? 'Surface' : 'Dive';
+    if (puzzle.layers === 2) {   // the layer panel mirrors where the wire is, including automatic tunnels
+      const ln = layerNow(), sid = active >= 0 ? active : selected, held = sid >= 0 && lock[sid] && ln === 1;
+      $('r-up').classList.toggle('on', ln === 0); $('r-down').classList.toggle('on', ln === 1);
+      $('r-up').querySelector('small').textContent = ln === 1 ? 'tap to go up' : 'wire is here';
+      $('r-down').querySelector('small').textContent = held ? 'held down' : ln === 1 ? 'wire is here' : 'tap to go down';
+      $('r-elev').style.visibility = replay ? 'hidden' : '';
+    }
     $('r-tip').textContent = tip;
   }
   function flashTip(msg) { $('r-tip').textContent = msg; setTimeout(() => { if (running) hud(); }, 2200); }
 
-  // Manual control for experts: dive and STAY on the bottom layer, or come back up. Normal play never needs it,
-  // because dragging across a wire tunnels automatically.
-  function doVia() {
+  // The layer panel. Tap Top (go up) or Bottom (go down): the wire you are drawing moves there through a via at its tip
+  // and stays there until you choose again. With no wire selected it picks the layer the next wire starts on.
+  // Normal play never needs it: dragging across a wire tunnels automatically.
+  function chooseLayer(l) {
     if (!puzzle || puzzle.layers < 2 || replay || solvedShown) return;
     const id = active >= 0 ? active : selected;
-    if (id < 0 || !st.paths[id].length || WW.isConnected(st, id)) { flashTip('Draw a wire first. Dive keeps it on the bottom layer.'); return; }
-    const p = st.paths[id], tip = p[p.length - 1], tl = layerOf(tip), tc = cellOf(tip);
-    if (WW.extend(st, id, (1 - tl) * N + tc)) { lock[id] = tl === 0; FX.flip(); hud(); if (!said.via) { said.via = 1; say(pick(BOSS.via)); } return; }
-    FX.nope(); flashTip('Cannot switch layers here: something is in the way.');
+    if (id >= 0 && st.paths[id].length && !WW.isConnected(st, id)) {
+      const p = st.paths[id], tip = p[p.length - 1], tl = layerOf(tip), tc = cellOf(tip);
+      if (tl === l) { lock[id] = l === 1; FX.tick(); hud(); return; }                  // already there: just hold / release
+      const target = l * N + tc;
+      // never cut someone else's wire just to change layer: the spot must be free (or be this wire's own via, which undoes it)
+      if ((p.includes(target) || WW.openNode(st, target, id)) && WW.extend(st, id, target)) { lock[id] = l === 1; FX.flip(); hud(); if (!said.via) { said.via = 1; say(pick(BOSS.via)); } return; }
+      FX.nope(); blockedFlash = { cell: tc, t0: performance.now() / 1000 };
+      flashTip(l === 0 ? 'Can\u2019t go up here: the top layer is taken. Move a bit further.' : 'Can\u2019t go down here: the bottom layer is taken. Move a bit further.');
+      const btn = $(l === 0 ? 'r-up' : 'r-down'); btn.classList.remove('hint'); void btn.offsetWidth; btn.classList.add('hint');
+      return;
+    }
+    nextLayer = l; FX.tick(); hud();
   }
 
   // A change request lands mid-level. It blocks one routing node (a cell on ONE layer) that the machine's own
@@ -443,7 +468,7 @@ const RouteUI = (function () {
     st.paths.forEach((p, id) => { const i = p.indexOf(node); if (i >= 0) st.paths[id] = p.slice(0, i); });
     puzzle.pairs.forEach(pr => { wasLinked[pr.id] = WW.isConnected(st, pr.id); });
     ecoFlash = { node, cell: cellOf(node), t0: performance.now() / 1000 };
-    if (active < 0 && puzzle.layers === 2) curLayer = layerOf(node);   // show the player where it landed
+    if (active < 0 && puzzle.layers === 2) { nextLayer = layerOf(node); selected = -1; }   // show the player where it landed
     shake = 1; FX.nope(); say(pick(BOSS.eco), 5200); hud();
   }
 
@@ -470,7 +495,15 @@ const RouteUI = (function () {
     cv.setPointerCapture(e.pointerId);
     const c = touchCell(e); if (c < 0) return;
     active = WW.begin(st, c);          // a pin, or any wire passing through this cell on either layer
-    if (active >= 0) { selected = active; lock[active] = false; FX.tick(); }
+    if (active >= 0) {
+      selected = active; FX.tick();
+      const p = st.paths[active];
+      if (p.length === 1) {                                   // a fresh wire starts at its pin; Bottom chosen first = dive right there
+        lock[active] = false;
+        if (puzzle.layers === 2 && nextLayer === 1 && WW.extend(st, active, N + cellOf(p[0]))) lock[active] = true;
+      }
+      nextLayer = 0;
+    }
     hud();
   }
 
@@ -573,6 +606,6 @@ const RouteUI = (function () {
     A.win(lastWin);
   }
 
-  return { init, open, close, debug: () => ({ st, puzzle, curLayer, N, view3d, rotateMode, cam, forceCheck: checkWin,
+  return { init, open, close, debug: () => ({ st, puzzle, curLayer: layerNow(), N, lock, view3d, rotateMode, cam, forceCheck: checkWin,
     screen: nd => { const q = proj().nodeXY(nd), r = cv.getBoundingClientRect(), k = r.width / cv.width; return [r.left + q[0] * k, r.top + q[1] * k]; } }) };
 })();

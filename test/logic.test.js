@@ -123,6 +123,11 @@ console.log('tutorial levels 6 and 7 are provably impossible on one layer, solve
   s = W.newState(P); W.begin(s, 1, 0); W.extend(s, 1, N + 1); assert(W.drag(s, 1, 5, { stay: true }) && W.drag(s, 1, 9, { stay: true }));
   assert.deepStrictEqual(s.paths[1], [1, N + 1, N + 5, N + 9]);
   assert(W.drag(s, 1, 13, { stay: true }) && W.isConnected(s, 1), 'stays below and still connects at the partner pin post');
+  // a layer change must never be allowed to cut someone else's wire: openNode is how the UI checks first
+  s = fresh(); assert(W.drag(s, 1, 5));                                          // wire 1 is now under wire 0 at cell 5
+  assert(!W.openNode(s, 5, 1), 'cell 5 on the top layer is wire 0, so wire 1 may not surface there');
+  assert(W.openNode(s, N + 9, 1) && W.openNode(s, 9, 1), 'free cells are open');
+  assert(!W.openNode(s, 6, 1) && !W.openNode(s, 4, 1), 'every cell wire 0 occupies is closed to wire 1');
   // pins of other nets cannot be tunnelled through
   s = fresh(); W.begin(s, 1, 0); assert(!W.drag(s, 1, 3), 'cell 3 is two steps away: not adjacent');
   const Q = W.finish({ size: 3, layers: 2, blocked: [], seed: 7, pairs: [{ id: 0, a: 0, b: 2 }, { id: 1, a: 4, b: 8 }] });

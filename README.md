@@ -2,7 +2,7 @@
 
 Route the wires. Beat the machine.
 
-**Current focus: Route.** Connect matching pins on a two-layer chip. Wires can't touch, so **drag straight across another wire and it tunnels underneath automatically** (a tunnel costs 4). A real maze router sets par: match it for 3 stars, beat it if you can. Layered levels open in a 3D view of the stacked layers; **Dive** is an optional expert control that keeps a wire on the bottom layer.
+**Current focus: Route.** Connect matching pins on a two-layer chip. Wires can't touch, so **drag straight across another wire and it tunnels underneath automatically** (a tunnel costs 4). A real maze router sets par: match it for 3 stars, beat it if you can. Layered levels open in a 3D view of the stacked layers; A **Top / Bottom layer panel** always shows which layer your wire is on (including automatic tunnels) and lets you go up or down yourself; the board tints violet while you are underneath.
 
 Around it: a manager who comments on your work, mid-level change requests (ECOs), a power-on payoff, a daily challenge, a share-card image, and **"Your chip"**, a die that lights up as you earn stars until tape-out.
 

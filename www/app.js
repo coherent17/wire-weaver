@@ -9,7 +9,7 @@ const App = (function () {
   if (routeOnly) {
     $('app').classList.add('route-only');
     document.querySelector('.brand p').textContent = 'Route the wires. Beat the machine.';
-    document.querySelector('#about .help').innerHTML = "<b>Drag</b> from a pin to its matching partner. Wires can't touch, but if you drag straight across another wire it <b>tunnels underneath</b> automatically (a tunnel costs 4, so cross sparingly).<br><br>A real <b>machine router</b> sets par: match its cost for 3 stars, beat it if you can. On layered levels tap <b>3D</b> to see both layers and <b>Rotate</b> to spin the chip. <b>Dive</b> keeps a wire on the bottom layer on purpose.<br><br>This is the real chip-design problem of <b>routing</b>.";
+    document.querySelector('#about .help').innerHTML = "<b>Drag</b> from a pin to its matching partner. Wires can't touch, but if you drag straight across another wire it <b>tunnels underneath</b> automatically (a tunnel costs 4, so cross sparingly).<br><br>A real <b>machine router</b> sets par: match its cost for 3 stars, beat it if you can. On layered levels the <b>Top / Bottom</b> panel shows which layer your wire is on and lets you go up or down yourself (tap it, even with a second thumb while dragging). Tap <b>3D</b> to see both layers and <b>Rotate</b> to spin the chip.<br><br>This is the real chip-design problem of <b>routing</b>.";
   }
 
   // ---- saved progress (localStorage; older single-game saves are upgraded in place) ----
