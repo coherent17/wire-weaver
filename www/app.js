@@ -33,6 +33,8 @@ const App = (function () {
   function win(o) {
     $('w-title').textContent = o.title;
     $('w-msg').textContent = o.msg;
+    $('w-quote').textContent = o.quote || '';
+    $('w-quote').style.display = o.quote ? '' : 'none';
     $('w-stars').innerHTML = [0, 1, 2].map(i => STAR.replace('%C', i < o.stars ? 'on' : 'off').replace('%I', i)).join('');
     $('w-retry').textContent = o.retryLabel || 'Retry';
     $('w-next').textContent = o.nextLabel || 'Next';
@@ -52,7 +54,7 @@ const App = (function () {
     setTimeout(() => {
       $('win').classList.add('show');
       if (!o.quiet && o.stars >= 1) { FX.win(o.stars); FX.confetti(o.stars === 3 ? 110 : 45); }
-    }, o.quiet ? 80 : 380);
+    }, o.quiet ? 80 : (o.delay || 380));
   }
   function openModal(id) { $(id).classList.add('show'); }
   function closeModal(id) { $(id).classList.remove('show'); }

@@ -227,7 +227,7 @@
   // ---------------------------------------------------------------- play state
   function newState(puzzle) {
     return { puzzle, size: puzzle.size, N: puzzle.size * puzzle.size, layers: puzzle.layers,
-      blocked: new Set(puzzle.blocked), pinAt: puzzle.pinAt || new Map(puzzle.pairs.flatMap(p => [[p.a, p.id], [p.b, p.id]])),
+      blocked: new Set(puzzle.blocked), blockedNodes: new Set(), pinAt: puzzle.pinAt || new Map(puzzle.pairs.flatMap(p => [[p.a, p.id], [p.b, p.id]])),
       paths: puzzle.pairs.map(() => []) };
   }
   function isConnected(state, id) {
@@ -262,7 +262,7 @@
     if (nc === tc) {                                    // via
       if (nl === tl || state.layers < 2 || state.pinAt.has(nc)) return false;
     } else if (nl !== tl || !adjacent(state.size, tc, nc)) return false;
-    if (state.blocked.has(nc)) return false;
+    if (state.blocked.has(nc) || state.blockedNodes.has(node)) return false;   // blockedNodes: mid-level change requests (one layer only)
     if (state.pinAt.has(nc)) { if (state.pinAt.get(nc) !== id || nl !== 0) return false; }
     for (let o = 0; o < state.paths.length; o++) {      // crossing on the same layer cuts the other wire
       if (o === id) continue;

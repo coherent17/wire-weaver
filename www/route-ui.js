@@ -5,6 +5,28 @@ const RouteUI = (function () {
   let A, $, cv, ctx, stage, puzzle, st, active = -1, selected = -1, cell = 0, N = 0, level = 1, daily = false;
   let solvedShown = false, raf = 0, running = false, ripples = [], wasLinked = [], curLayer = 0, replay = null, lastWin = null, last = 0;
   let view3d = false;
+  let eco = false, ecoDone = false, ecoFlash = null, shake = 0, power = null, bursts = [], lastAction = 0, lastCutSay = 0, said = {}, sayT = 0, startT = 0;
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  // Your manager: the comedy of a chip deadline
+  const BOSS = {
+    start: ['Quick one. Should take five minutes.', 'Tape-out is Friday. No pressure.', 'I need this by EOD. (Which EOD? Yes.)', 'Just connect the dots. How hard can it be?',
+            'The client loves it already. They haven\u2019t seen it.', 'Make it work. Make it short. Make it yesterday.'],
+    layers: ['Use the bottom layer. It\u2019s free! (It is not free.)', 'Vias are cheap. Until the invoice arrives.'],
+    first: ['One down. Only {k} to go!', 'Nice. Keep that energy.', 'Great. Now do the rest.'],
+    via: ['Ah, vias. Because 2D wasn\u2019t hard enough.', 'A tunnel! Very 3D. Very expensive.'],
+    cut: ['Careful. You just ripped up someone\u2019s wire.', 'That wire was working. Past tense.', 'Did you just delete a colleague\u2019s work?'],
+    idle: ['Just checking in. Any update?', 'Quick sync? It\u2019ll take two hours.', 'Is it done? Asking for me.', 'No rush. (Rush.)'],
+    eco: ['Small change request\u2026 should be trivial.', 'ECO! The memory block moved. Surprise!', 'Marketing wants a block right there. Just there.', 'Quick tweak from the client. Don\u2019t panic.'],
+    win3: ['Ship it! I\u2019ll tell the VP it was my idea.', 'Perfect. I knew you could do it. (I didn\u2019t.)', 'Flawless. Please don\u2019t ask for a raise.'],
+    win2: ['Good enough. Barely.', 'It works. Mostly. Ship it.'],
+    win1: ['It\u2019s\u2026 long. Did the wire get lost?', 'The machine did it shorter. Just saying.'],
+    beat: ['You beat the machine?! Don\u2019t tell HR.', 'Better than the tool. I\u2019m putting that in your review.'],
+  };
+  function say(text, ms) {
+    const box = $('r-boss'); if (!box) return;
+    $('r-bosstext').textContent = text; box.classList.remove('show'); void box.offsetWidth; box.classList.add('show');
+    clearTimeout(sayT); sayT = setTimeout(() => box.classList.remove('show'), ms || 4300);
+  }
   const cam = { yaw: -0.6, tilt: 1.0, vyaw: 0, drag: null, touched: 0 };
 
   function init(app) {
@@ -45,6 +67,10 @@ const RouteUI = (function () {
     active = -1; selected = -1; solvedShown = false; ripples = []; replay = null; curLayer = 0; view3d = false;
     cam.yaw = -0.6; cam.tilt = 1.0; cam.vyaw = 0; cam.drag = null;
     wasLinked = puzzle.pairs.map(() => false);
+    ecoDone = false; ecoFlash = null; shake = 0; power = null; bursts = []; said = {}; lastAction = performance.now(); lastCutSay = 0;
+    eco = (daily || level >= 8) && WW.rng((puzzle.seed | 0) + 99)() < 0.75;   // some levels get a surprise change request mid-way
+    clearTimeout(startT);
+    startT = setTimeout(() => say(puzzle.layers === 2 && !daily && level <= 7 ? pick(BOSS.layers) : pick(BOSS.start)), 450);
     $('r-dots').innerHTML = puzzle.pairs.map(p => `<u style="--c:${COLORS[p.id % COLORS.length]}"></u>`).join('');
     const two = puzzle.layers === 2;
     $('r-via').style.display = $('r-layer').style.display = $('r-3d').style.display = two ? '' : 'none';
@@ -94,10 +120,11 @@ const RouteUI = (function () {
     if (view3d) return draw3D(t);
     const n = puzzle.size, W = cv.width, two = puzzle.layers === 2;
     ctx.clearRect(0, 0, W, W);
+    if (shake > 0) { ctx.save(); ctx.translate((Math.random() - 0.5) * cell * 0.22 * shake, (Math.random() - 0.5) * cell * 0.22 * shake); }
     if (two && curLayer === 1) { ctx.fillStyle = 'rgba(80,110,255,.11)'; ctx.fillRect(0, 0, W, W); }
     ctx.fillStyle = 'rgba(255,255,255,.11)';
     for (let i = 0; i < n * n; i++) { const [x, y] = ctr(i); ctx.beginPath(); ctx.arc(x, y, cell * 0.045, 0, 7); ctx.fill(); }
-    puzzle.blocked.forEach(b => {
+    st.blocked.forEach(b => {
       const [x, y] = ctr(b), s = cell * 0.8;
       ctx.fillStyle = 'rgba(255,255,255,.07)'; ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.lineWidth = cell * 0.03;
       ctx.beginPath(); ctx.roundRect(x - s / 2, y - s / 2, s, s, cell * 0.16); ctx.fill(); ctx.stroke();
@@ -106,6 +133,20 @@ const RouteUI = (function () {
       ctx.moveTo(x + s * 0.22, y - s * 0.22); ctx.lineTo(x - s * 0.22, y + s * 0.22); ctx.stroke();
     });
 
+    st.blockedNodes.forEach(nd => {
+      const [x, y] = ctr(cellOf(nd)), sz = cell * 0.8, here = !two || layerOf(nd) === curLayer;
+      ctx.globalAlpha = here ? 1 : 0.35;
+      ctx.fillStyle = 'rgba(255,107,107,.16)'; ctx.strokeStyle = 'rgba(255,107,107,.75)'; ctx.lineWidth = cell * 0.04;
+      ctx.beginPath(); ctx.roundRect(x - sz / 2, y - sz / 2, sz, sz, cell * 0.16); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x - sz * 0.2, y - sz * 0.2); ctx.lineTo(x + sz * 0.2, y + sz * 0.2); ctx.moveTo(x + sz * 0.2, y - sz * 0.2); ctx.lineTo(x - sz * 0.2, y + sz * 0.2); ctx.stroke();
+      ctx.globalAlpha = 1;
+    });
+    if (ecoFlash && t - ecoFlash.t0 < 2.4) {   // the change request lands here
+      const [x, y] = ctr(ecoFlash.cell), p = (t - ecoFlash.t0), pulse = 0.5 + 0.5 * Math.sin(p * 9);
+      ctx.strokeStyle = `rgba(255,107,107,${0.9 - p / 3})`; ctx.lineWidth = cell * 0.07; ctx.beginPath(); ctx.arc(x, y, cell * (0.5 + 0.12 * pulse), 0, 7); ctx.stroke();
+      ctx.font = `800 ${cell * 0.22}px ui-rounded, system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = `rgba(255,140,140,${1 - p / 2.6})`; ctx.fillText(two && layerOf(ecoFlash.node) === 1 ? 'ECO \u00b7 L2' : 'ECO', Math.max(cell * 0.7, Math.min(W - cell * 0.7, x)), Math.max(cell * 0.3, y - cell * 0.62));
+    }
     const paths = replay ? replayPaths() : st.paths;
     const connected = paths.map((p, id) => replay ? p.length === puzzle.machine[id].length : WW.isConnected(st, id));
     if (two) drawLayer(paths, 1 - curLayer, false);
@@ -144,12 +185,36 @@ const RouteUI = (function () {
       });
     });
     ctx.globalAlpha = 1;
+    bursts = bursts.filter(b => t - b.t0 < 0.8);
+    bursts.forEach(b => b.parts.forEach(pt => {
+      const age = t - b.t0, d = pt.s * cell * age * 1.5;
+      ctx.globalAlpha = Math.max(0, 1 - age / 0.8); ctx.fillStyle = b.c;
+      ctx.beginPath(); ctx.arc(b.x + Math.cos(pt.a) * d, b.y + Math.sin(pt.a) * d + age * age * cell * 1.3, cell * 0.055, 0, 7); ctx.fill();
+    }));
+    ctx.globalAlpha = 1;
+    if (power && !replay) {   // POWER ON: a signal pulse races down every wire
+      const age = t - power.t0;
+      ctx.fillStyle = `rgba(94,234,212,${0.05 + 0.04 * Math.sin(age * 8)})`; ctx.fillRect(0, 0, W, W);
+      puzzle.pairs.forEach((pr, i) => {
+        const p = st.paths[pr.id]; if (p.length < 2) return;
+        const f = (age - 0.15 - i * 0.14) * 0.85; if (f <= 0) return;
+        const pts = p.map(nd => ctr(cellOf(nd))), seg = [0];
+        for (let k = 1; k < pts.length; k++) seg.push(seg[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]));
+        const total = seg[seg.length - 1], at = d => { let k = 1; while (k < seg.length - 1 && seg[k] < d) k++; const u = (d - seg[k - 1]) / Math.max(1e-6, seg[k] - seg[k - 1]); return [pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * u, pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * u]; };
+        const head = Math.min(1, f) * total, tail = Math.max(0, head - total * 0.3);
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = cell * 0.2; ctx.shadowColor = COLORS[pr.id % COLORS.length]; ctx.shadowBlur = cell * 0.7; ctx.beginPath();
+        for (let k = 0; k <= 10; k++) { const q = at(tail + (head - tail) * k / 10); k ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }
+        ctx.stroke(); ctx.shadowBlur = 0;
+        if (f >= 1 && f < 1.5) { const [x, y] = ctr(pr.b), q = (f - 1) / 0.5; ctx.strokeStyle = `rgba(255,255,255,${1 - q})`; ctx.lineWidth = cell * 0.08; ctx.beginPath(); ctx.arc(x, y, cell * (0.3 + 0.7 * q), 0, 7); ctx.stroke(); }
+      });
+    }
     ripples = ripples.filter(r => t - r.t0 < 0.75);
     ripples.forEach(r => {
       const p = (t - r.t0) / 0.75;
       ctx.strokeStyle = r.c; ctx.globalAlpha = (1 - p) * 0.9; ctx.lineWidth = cell * 0.07 * (1 - p) + 1;
       ctx.beginPath(); ctx.arc(r.x, r.y, cell * (0.3 + 0.9 * p), 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
     });
+    if (shake > 0) ctx.restore();
   }
 
   // ---- 3D inspector: both layers as stacked boards you can spin (view only; routing stays in 2D) ----
@@ -182,7 +247,7 @@ const RouteUI = (function () {
       ctx.fillStyle = `rgba(${tint[l]},${l === 0 ? 0.08 : 0.15})`; ctx.fill();
       ctx.strokeStyle = `rgba(${tint[l]},.6)`; ctx.lineWidth = base * 0.05; ctx.stroke();
       for (let c = 0; c < n * n; c++) { const [x, y] = wc(c), p = pr(x, y, z); ctx.fillStyle = 'rgba(255,255,255,.16)'; ctx.beginPath(); ctx.arc(p[0], p[1], base * 0.04 * p[2], 0, 7); ctx.fill(); }
-      puzzle.blocked.forEach(b => {
+      st.blocked.forEach(b => {
         const [x, y] = wc(b), h = HALF / n * 0.78;
         const bq = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, c2]) => pr(x + a * h, y + c2 * h, z));
         ctx.beginPath(); bq.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath();
@@ -190,6 +255,13 @@ const RouteUI = (function () {
       });
       labels.push([l, l === 0 ? pr(0, -1.12, z) : pr(0, 1.12, z)]);
     };
+    const ecoBlocks = l => st.blockedNodes.forEach(nd => {
+      if (layerOf(nd) !== l) return;
+      const [x, y] = wc(cellOf(nd)), h = HALF / n * 0.78, z = zOf(l);
+      const bq = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, c2]) => pr(x + a * h, y + c2 * h, z));
+      ctx.beginPath(); bq.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath();
+      ctx.fillStyle = 'rgba(255,107,107,.35)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,107,107,.9)'; ctx.lineWidth = base * 0.04; ctx.stroke();
+    });
     const wires = l => {
       const z = zOf(l);
       paths.forEach((p, id) => {
@@ -207,7 +279,7 @@ const RouteUI = (function () {
       });
     };
     // far board first, then posts, then the near board over them
-    plane(1); wires(1);
+    plane(1); ecoBlocks(1); wires(1);
     // pin shafts (pins run through both layers) and vias (a wire diving from one layer to the other)
     puzzle.pairs.forEach(pr2 => [pr2.a, pr2.b].forEach(c => {
       const [x, y] = wc(c), a = pr(x, y, zOf(0)), b = pr(x, y, zOf(1));
@@ -221,7 +293,7 @@ const RouteUI = (function () {
         [a, b].forEach(q => { ctx.fillStyle = '#0b1226'; ctx.strokeStyle = '#fff'; ctx.lineWidth = base * 0.05; ctx.beginPath(); ctx.arc(q[0], q[1], base * 0.17 * q[2], 0, 7); ctx.fill(); ctx.stroke(); });
       }
     });
-    plane(0); wires(0);
+    plane(0); ecoBlocks(0); wires(0);
     puzzle.pairs.forEach(pr2 => {
       const col = COLORS[pr2.id % COLORS.length];
       [pr2.a, pr2.b].forEach(c => {
@@ -248,6 +320,8 @@ const RouteUI = (function () {
   function loop(ms) {
     if (!running) return;
     const t = ms / 1000, dt = last ? Math.min(0.05, t - last) : 0.016; last = t;
+    shake = Math.max(0, shake - dt * 2.2);
+    if (!solvedShown && !replay && !view3d && performance.now() - lastAction > 17000) { lastAction = performance.now(); say(pick(BOSS.idle)); }
     if (view3d && !cam.drag) {   // coast after a flick, then drift slowly when left alone
       cam.yaw += cam.vyaw * dt; cam.vyaw *= Math.pow(0.04, dt);
       if (!FX.reduced && performance.now() - cam.touched > 2500) cam.yaw += 0.22 * dt;
@@ -289,10 +363,32 @@ const RouteUI = (function () {
     const id = active >= 0 ? active : selected;
     if (id >= 0 && st.paths[id].length && !WW.isConnected(st, id)) {
       const tip = st.paths[id][st.paths[id].length - 1], tl = layerOf(tip);
-      if (WW.extend(st, id, (1 - tl) * N + cellOf(tip))) { curLayer = 1 - tl; FX.flip(); hud(); return; }
+      if (WW.extend(st, id, (1 - tl) * N + cellOf(tip))) { curLayer = 1 - tl; FX.flip(); hud(); if (!said.via) { said.via = 1; say(pick(BOSS.via)); } return; }
       FX.nope(); flashTip('No via here. Pins and blocked cells cannot hold one.'); return;
     }
     setLayer(1 - curLayer); FX.tick();
+  }
+
+  // A change request lands mid-level. It blocks one routing node (a cell on ONE layer) that the machine's own
+  // routing does not use, so the level stays solvable and par stays fair. It may cut a wire you already drew.
+  function triggerEco() {
+    ecoDone = true;
+    const used = new Set(); puzzle.machine.forEach(p => p.forEach(nd => used.add(nd)));
+    const cands = [];
+    for (let l = 0; l < puzzle.layers; l++) for (let c = 0; c < N; c++) {
+      const nd = l * N + c;
+      if (used.has(nd) || puzzle.pinAt.has(c) || st.blocked.has(c) || st.blockedNodes.has(nd)) continue;
+      cands.push(nd);
+    }
+    if (!cands.length) return;
+    const hit = cands.filter(nd => st.paths.some(p => p.includes(nd))), pool = hit.length ? hit : cands;
+    const node = pool[Math.floor(WW.rng((puzzle.seed | 0) + 7)() * pool.length)];
+    st.blockedNodes.add(node);
+    st.paths.forEach((p, id) => { const i = p.indexOf(node); if (i >= 0) st.paths[id] = p.slice(0, i); });
+    puzzle.pairs.forEach(pr => { wasLinked[pr.id] = WW.isConnected(st, pr.id); });
+    ecoFlash = { node, cell: cellOf(node), t0: performance.now() / 1000 };
+    if (active < 0 && puzzle.layers === 2) curLayer = layerOf(node);   // show the player where it landed
+    shake = 1; FX.nope(); say(pick(BOSS.eco), 5200); hud();
   }
 
   // ---- input ----
@@ -303,7 +399,7 @@ const RouteUI = (function () {
     return Math.floor(y * puzzle.size) * puzzle.size + Math.floor(x * puzzle.size);
   }
   function down(e) {
-    FX.unlock();
+    FX.unlock(); lastAction = performance.now();
     if (view3d) { cv.setPointerCapture(e.pointerId); cam.drag = { x: e.clientX, y: e.clientY, t: performance.now() }; cam.vyaw = 0; cam.touched = performance.now(); return; }
     if (replay || solvedShown) return;
     cv.setPointerCapture(e.pointerId);
@@ -321,7 +417,7 @@ const RouteUI = (function () {
     }
     if (active < 0) return;
     const c = cellAt(e); if (c < 0) return;
-    const n = puzzle.size;
+    const n = puzzle.size, lensBefore = st.paths.map(p => p.length); lastAction = performance.now();
     for (let guard = 0; guard < 24; guard++) {   // walk cell by cell so a fast swipe cannot skip a neighbour
       const p = st.paths[active], tip = p[p.length - 1], tl = layerOf(tip), cur = cellOf(tip);
       if (cur === c) break;
@@ -330,15 +426,22 @@ const RouteUI = (function () {
       if (!WW.extend(st, active, tl * N + next)) break;
     }
     const p = st.paths[active]; if (p.length) curLayer = layerOf(p[p.length - 1]);
+    const linkedNow = puzzle.pairs.filter(pr => WW.isConnected(st, pr.id)).length;
     puzzle.pairs.forEach(pr => {
       const now = WW.isConnected(st, pr.id);
       if (now && !wasLinked[pr.id]) {
         const t = performance.now() / 1000, col = COLORS[pr.id % COLORS.length];
-        [pr.a, pr.b].forEach(cc => { const [x, y] = ctr(cc); ripples.push({ x, y, c: col, t0: t }); });
-        FX.link();
+        [pr.a, pr.b].forEach(cc => {
+          const [x, y] = ctr(cc); ripples.push({ x, y, c: col, t0: t });
+          bursts.push({ x, y, c: col, t0: t, parts: Array.from({ length: 9 }, () => ({ a: Math.random() * 6.283, s: 0.7 + Math.random() * 1.3 })) });
+        });
+        FX.note(linkedNow - 1);   // each wire you link plays the next note up the scale
+        if (linkedNow === 1 && !said.first && linkedNow < puzzle.pairs.length) { said.first = 1; say(pick(BOSS.first).replace('{k}', puzzle.pairs.length - 1)); }
       }
       wasLinked[pr.id] = now;
     });
+    if (st.paths.some((p, id) => id !== active && p.length < lensBefore[id]) && performance.now() - lastCutSay > 7000) { lastCutSay = performance.now(); say(pick(BOSS.cut)); }
+    if (eco && !ecoDone && linkedNow >= Math.ceil(puzzle.pairs.length / 2) && linkedNow < puzzle.pairs.length) triggerEco();
     hud(); checkWin();
   }
   function up() { if (view3d) { cam.drag = null; cam.touched = performance.now(); return; } active = -1; hud(); }
@@ -355,12 +458,16 @@ const RouteUI = (function () {
     }
     if (beat) A.save.beats = (A.save.beats | 0) + 1;
     A.persist(); hud();
+    power = { t0: performance.now() / 1000 }; set3D(false);
+    puzzle.pairs.forEach((pr, i) => setTimeout(() => FX.note(i + 2), 150 + i * 140));
+    const verdict = pick(beat ? BOSS.beat : s === 3 ? BOSS.win3 : s === 2 ? BOSS.win2 : BOSS.win1);
     const star = '★'.repeat(s) + '☆'.repeat(3 - s);
     lastWin = {
       title: beat ? 'You beat the machine!' : matched ? 'You matched the machine!' : 'Connected!', stars: s,
       msg: beat ? `Your wiring cost ${cost}. The machine router needed ${par}.`
         : matched ? `Same cost as the machine router: ${cost}. Can you find something even shorter?`
         : `Your wiring cost ${cost}. The machine router managed ${par}. Match it for 3 stars.`,
+      quote: `\u201c${verdict}\u201d \u2014 your manager`, delay: 1500 + puzzle.pairs.length * 120,
       retryLabel: 'Retry', nextLabel: daily ? 'Home' : 'Next level',
       retry: reset, next: () => (daily ? A.show('home') : load(level + 1)),
       extra: { label: 'Watch the machine', fn: () => { set3D(false); replay = { shown: 0 }; $('win').classList.remove('show'); hud(); } },

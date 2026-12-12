@@ -26,6 +26,7 @@ const FX = (function () {
   const S = {
     tick() { tone(620, 0.07, { vol: 0.05 }); buzz(8); },
     link() { tone(523, 0.14, { vol: 0.06 }); tone(784, 0.2, { vol: 0.06, delay: 0.07 }); buzz(18); },
+    note(i) { const sc = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21], k = sc[Math.min(Math.max(0, i), sc.length - 1)]; tone(523.25 * Math.pow(2, k / 12), 0.24, { vol: 0.06 }); buzz(14); },
     flip() { tone(330, 0.16, { vol: 0.06, to: 560, type: 'triangle' }); buzz(10); },
     nope() { tone(180, 0.14, { vol: 0.05, type: 'square', to: 130 }); buzz([12, 40, 12]); },
     win(stars) {

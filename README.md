@@ -2,8 +2,8 @@
 
 Tiny puzzles from the world of chip design, playable by anyone.
 
-- **Route** (routing): connect matching pins on a two-layer chip. Wires can't cross on one layer, so dive through a **via** (cost 2) to pass under another wire. Par is set by a machine maze router; match it for 3 stars, beat it for bragging rights. Tap **3D** to spin the chip and see your vias.
-- **Split** (partitioning): seat guests at two tables and keep friends together. Balanced min-cut with an exact optimum, so stars are fair.
+- **Route** (routing): connect matching pins on a two-layer chip. Wires can't cross on one layer, so dive through a **via** (cost 2) to pass under another wire. Par is set by a machine maze router; match it for 3 stars, beat it for bragging rights. Tap **3D** to spin the chip and see your vias. Your manager comments as you work, change requests (ECOs) land mid-level, and finished chips power on.
+- **Split** (partitioning): a seating-chart comedy. Seat named guests at two equal tables: friends want to share one, feuding guests (amber lightning) must be kept apart. Balanced min-cut with an exact brute-force optimum, so stars are fair. Guests react in speech bubbles and you get a gossip recap.
 - Daily challenge for each mode, saved progress, sound and haptics, works offline.
 
 **Play (web / iPhone):** https://coherent17.github.io/wire-weaver/

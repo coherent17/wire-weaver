@@ -130,3 +130,16 @@ html,body { margin:0; height:100%; background:var(--bg0); color:var(--text); ove
 #fx { position:fixed; inset:0; width:100%; height:100%; pointer-events:none; z-index:30; }
 @media (max-height:640px) { .brand p, .mode p { display:none; } .mark { width:46px; height:46px; } }
 @media (prefers-reduced-motion:reduce) { .bg i, .mode svg { animation:none; } }
+
+.card .quote { margin:-8px 0 16px; font-size:13.5px; font-style:italic; color:#d9defa; line-height:1.4; }
+
+/* the manager */
+.boss { display:flex; align-items:center; gap:10px; min-height:50px; }
+.boss .avatar { width:44px; height:44px; flex:0 0 auto; border-radius:50%; box-shadow:0 6px 16px -6px rgba(0,0,0,.6); }
+.boss.show .avatar { animation:bob .45s ease 2; }
+.boss .bubble { flex:1; background:rgba(255,255,255,.96); color:#12182f; font-size:13.5px; font-weight:700; line-height:1.3;
+  border-radius:6px 16px 16px 16px; padding:9px 12px; opacity:0; transform:translateX(-8px) scale(.96);
+  transition:opacity .25s, transform .35s cubic-bezier(.2,1.4,.4,1); }
+.boss.show .bubble { opacity:1; transform:none; }
+@keyframes bob { 50% { transform:translateY(-4px); } }
+@media (max-height:700px) { .boss { min-height:42px; } .boss .avatar { width:36px; height:36px; } }

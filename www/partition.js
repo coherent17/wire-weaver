@@ -6,6 +6,25 @@
 })(typeof self !== 'undefined' ? self : this, function (WW) {
   'use strict';
 
+
+  // Guests for the reception. [first name, what they are known for]
+  const GUESTS = [
+    ['Dave', 'pitching his startup'], ['Priya', 'who hates small talk'], ['Marcus', 'the self-appointed DJ'],
+    ['Lena', 'allergic to everything'], ['Gus', 'who brought his own chair'], ['Mei', 'with strong opinions about fonts'],
+    ['Omar', 'the human spreadsheet'], ['Bianca', 'a plus-one of a plus-one'], ['Tom', 'still wearing the lanyard'],
+    ['Zoe', 'the group-chat historian'], ['Raj', 'here only for the cake'], ['Ines', 'whose toast never ends'],
+    ['Felix', 'fresh off a breakup'], ['Noor', 'who corrects grammar'], ['Hugo', 'the uncle with a magic trick'],
+    ['Sam', 'who does not really do weddings'], ['Kai', 'per my last email'], ['Ana', 'the designated driver'],
+    ['Leo', 'with one more story'], ['Yuki', 'with notes on the seating'], ['Carl', 'who talks over everyone'],
+    ['Mara', 'the plant whisperer'], ['Ben', 'who invented reply-all'], ['Ruth', 'who brought a casserole'],
+    ['Paolo', 'the karaoke menace'], ['Dina', 'who reads everyone\u2019s horoscope'], ['Otis', 'who never RSVP\u2019d'],
+    ['Vera', 'sharp tongue, soft heart'], ['Nico', 'the ex-whisperer'], ['Ella', 'hiding in the bathroom'],
+    ['Jun', 'keeper of grudges'], ['Cleo', 'queen of the dance floor'], ['Abe', 'dad jokes only'],
+    ['Rosa', 'knows all the gossip'], ['Theo', 'arrived three hours early'], ['Iris', 'with her emotional-support laptop'],
+    ['Walt', 'asleep in the soup'], ['Maya', 'still waiting for the vegan option'], ['Ravi', 'asking for the Wi-Fi password'],
+    ['Sue', 'the bride\u2019s frenemy'],
+  ];
+
   function params(level) {
     const n = Math.min(18, 10 + 2 * Math.floor((level - 1) / 6));
     const tier = Math.floor((level - 1) / 5);
@@ -15,6 +34,8 @@
       cross: 3 + Math.min(6, tier),
       weighted: level > 12,
       locks: level > 18 ? Math.floor(n / 6) : 0,
+      foes: level >= 4 ? Math.min(5, Math.floor(level / 4)) : 0,   // feuds: pairs that must NOT share a table
+      foeNoise: level >= 16 ? 1 : 0,
     };
   }
 
@@ -24,7 +45,7 @@
     const half = n / 2;
     let lockOne = 0, lockZero = 0;
     for (const k in locks) { if (locks[k] === 1) lockOne |= 1 << k; else lockZero |= 1 << k; }
-    const ea = edges.map(e => e.a), eb = edges.map(e => e.b), ew = edges.map(e => e.w);
+    const ea = edges.map(e => e.a), eb = edges.map(e => e.b), ew = edges.map(e => e.w), ef = edges.map(e => (e.foe ? 1 : 0));
     let best = Infinity, bestMask = 0;
     const total = 1 << n;
     for (let m = 0; m < total; m++) {
@@ -34,15 +55,16 @@
       c = (((c + (c >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24;
       if (c !== half) continue;
       let cut = 0;
-      for (let i = 0; i < ea.length; i++) if (((m >>> ea[i]) & 1) !== ((m >>> eb[i]) & 1)) cut += ew[i];
+      for (let i = 0; i < ea.length; i++) { const differ = ((m >>> ea[i]) & 1) !== ((m >>> eb[i]) & 1); if (ef[i] ? !differ : differ) cut += ew[i]; }
       if (cut < best) { best = cut; bestMask = m; }
     }
     return { cut: best, mask: bestMask };
   }
 
+  // A tie is "broken" when friends end up at different tables, or feuding guests end up at the same one.
   function cutOf(edges, sides) {
     let c = 0;
-    for (const e of edges) if (sides[e.a] !== sides[e.b]) c += e.w;
+    for (const e of edges) if (e.foe ? sides[e.a] === sides[e.b] : sides[e.a] !== sides[e.b]) c += e.w;
     return c;
   }
 
@@ -94,7 +116,7 @@
   }
 
   function generate(seed, opt) {
-    const { n, pIn, cross, weighted, locks: nLocks } = opt;
+    const { n, pIn, cross, weighted, locks: nLocks, foes: nFoes = 0, foeNoise = 0 } = opt;
     const rand = WW.rng(seed);
     // random hidden grouping
     const order = Array.from({ length: n }, (_, i) => i);
@@ -103,9 +125,9 @@
     order.forEach((node, idx) => (planted[node] = idx < n / 2 ? 0 : 1));
     const key = (a, b) => (a < b ? a + ',' + b : b + ',' + a);
     const have = new Map();
-    const add = (a, b) => {
+    const add = (a, b, foe) => {
       if (a === b || have.has(key(a, b))) return;
-      have.set(key(a, b), { a: Math.min(a, b), b: Math.max(a, b), w: weighted ? 1 + Math.floor(rand() * 3) : 1 });
+      have.set(key(a, b), { a: Math.min(a, b), b: Math.max(a, b), w: weighted ? 1 + Math.floor(rand() * 3) : 1, foe: !!foe });
     };
     for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (planted[i] === planted[j] && rand() < pIn) add(i, j);
     for (let i = 0; i < n; i++) { // nobody is left without friends
@@ -119,6 +141,19 @@
       const a = Math.floor(rand() * n), b = Math.floor(rand() * n);
       if (planted[a] === planted[b] || have.has(key(a, b))) continue;
       add(a, b); c++;
+    }
+    // feuds mostly sit across the hidden grouping (so the neat answer keeps rivals apart); a rare one sits inside a group
+    guard = 0;
+    for (let c = 0; c < nFoes && guard++ < 800;) {
+      const a = Math.floor(rand() * n), b = Math.floor(rand() * n);
+      if (a === b || have.has(key(a, b)) || planted[a] === planted[b]) continue;
+      add(a, b, true); c++;
+    }
+    guard = 0;
+    for (let c = 0; c < foeNoise && guard++ < 800;) {
+      const a = Math.floor(rand() * n), b = Math.floor(rand() * n);
+      if (a === b || have.has(key(a, b)) || planted[a] !== planted[b]) continue;
+      add(a, b, true); c++;
     }
     const edges = [...have.values()];
     const locks = {};
@@ -140,12 +175,15 @@
       free.forEach((node, idx) => (start[node] = idx < needOnes ? 1 : 0));
       if (cutOf(edges, start) > best.cut) break;
     }
-    return { n, edges, locks, opt: best.cut, optSides: Array.from({ length: n }, (_, i) => (best.mask >>> i) & 1),
+    const nr = WW.rng(seed ^ 0xa5a5a5), roster = GUESTS.slice();
+    for (let i = roster.length - 1; i > 0; i--) { const j = Math.floor(nr() * (i + 1)); [roster[i], roster[j]] = [roster[j], roster[i]]; }
+    const names = roster.slice(0, n).map(g => ({ name: g[0], tag: g[1] }));
+    return { n, edges, locks, names, opt: best.cut, optSides: Array.from({ length: n }, (_, i) => (best.mask >>> i) & 1),
              positions, start, seed, planted };
   }
 
   function levelFor(level) { return generate(level * 104729 + 7, params(level)); }
-  function dailyLevel(date) { return generate(WW.dailySeed(date) * 31 + 5, { n: 14, pIn: 0.45, cross: 6, weighted: true, locks: 2 }); }
+  function dailyLevel(date) { return generate(WW.dailySeed(date) * 31 + 5, { n: 14, pIn: 0.45, cross: 6, weighted: true, locks: 2, foes: 3, foeNoise: 0 }); }
 
   // ---- play state ----
   function newState(puzzle) {
@@ -168,6 +206,6 @@
     return r;
   }
 
-  return { params, solve, cutOf, scatter, forceLayout, generate, levelFor, dailyLevel,
+  return { GUESTS, params, solve, cutOf, scatter, forceLayout, generate, levelFor, dailyLevel,
            newState, toggle, cut, counts, balanced, solved, stars };
 });

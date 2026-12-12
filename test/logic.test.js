@@ -101,6 +101,14 @@ console.log('tutorial levels 6 and 7 are provably impossible on one layer, solve
   W.begin(s3, 12, 0); W.extend(s3, 1, 8); W.extend(s3, 1, 4);
   assert.strictEqual(W.viaCount(s3), 1);
 }
+// a change request blocks one node on one layer only
+{
+  const P = W.finish({ size: 4, layers: 2, blocked: [], seed: 3, pairs: [{ id: 0, a: 0, b: 3 }] });
+  const s = W.newState(P); s.blockedNodes.add(1);                       // cell 1, layer 0
+  W.begin(s, 0, 0); assert(!W.extend(s, 0, 1), 'blocked node refused');
+  W.begin(s, 0, 0); assert(W.extend(s, 0, 4) && W.extend(s, 0, 16 + 4), 'via elsewhere still fine');
+  assert(W.extend(s, 0, 16 + 5) && W.extend(s, 0, 16 + 1), 'same cell on layer 1 is still open');
+}
 // a one-layer board refuses vias
 {
   const P = W.finish({ size: 3, layers: 1, blocked: [], seed: 2, pairs: [{ id: 0, a: 0, b: 2 }] });
