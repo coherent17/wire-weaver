@@ -198,7 +198,6 @@ const PlaceUI = (function () {
       title: beat ? 'You beat the machine!' : s === 3 ? 'Shortest wires!' : 'Placed!', stars: s,
       msg: beat ? `Total wire length ${c}. The machine placer needed ${par}.` : s === 3 ? `Wire length ${c}, same as the machine placer.`
         : `Wire length ${c}. The machine placer found ${par}. Match it for 3 stars.` + (st.usedHint && s === 2 ? ' (Hints cap the score at 2 stars.)' : ''),
-      quote: `“${verdict}” — your manager`,
       retryLabel: 'Retry', nextLabel: daily ? 'Home' : 'Next level', retry: reset, next: () => (daily ? A.show('home') : load(level + 1)),
       extra: { label: 'Watch the machine', fn: () => { replay = true; $('win').classList.remove('show'); $('pl-sub').textContent = 'The machine’s placement'; setTimeout(() => { replay = null; $('pl-sub').textContent = daily ? 'Daily challenge' : 'Shorten the wires'; if (lastWin) A.win(Object.assign({}, lastWin, { quiet: true })); }, 3600); } },
       share: `Wire Weaver ${daily ? 'Daily Place ' + key : 'Place L' + level}: wire ${c} vs machine ${par} ${star}\n${location.href.split('#')[0]}`,

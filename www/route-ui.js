@@ -3,30 +3,13 @@
 const RouteUI = (function () {
   const COLORS = ['#ff6b8b', '#5eead4', '#fbbf24', '#818cf8', '#fb923c', '#c084fc', '#4ade80', '#e2e8f0', '#38bdf8', '#a3e635'];
   let A, $, cv, ctx, stage, puzzle, st, active = -1, selected = -1, cell = 0, N = 0, level = 1, daily = false;
-  let solvedShown = false, raf = 0, running = false, ripples = [], wasLinked = [], nextLayer = 0, tint = 0, blockedFlash = null, replay = null, lastWin = null, last = 0, duel = null;
+  let solvedShown = false, raf = 0, running = false, ripples = [], wasLinked = [], nextLayer = 0, tint = 0, blockedFlash = null, replay = null, lastWin = null, last = 0, duel = null, demo = null;
   let view3d = false, rotateMode = false, lock = [];   // lock[id]: wire held on the bottom layer because the player chose Bottom
   let eco = false, ecoDone = false, ecoFlash = null, shake = 0, power = null, bursts = [], lastAction = 0, lastCutSay = 0, said = {}, sayT = 0, startT = 0;
   const pick = a => a[Math.floor(Math.random() * a.length)];
-  // Your manager: the comedy of a chip deadline
-  const BOSS = {
-    start: ['Quick one. Should take five minutes.', 'Tape-out is Friday. No pressure.', 'I need this by EOD. (Which EOD? Yes.)', 'Just connect the dots. How hard can it be?',
-            'The client loves it already. They haven\u2019t seen it.', 'Make it work. Make it short. Make it yesterday.'],
-    layers: ['Use the bottom layer. It\u2019s free! (It is not free.)', 'Vias are cheap. Until the invoice arrives.'],
-    first: ['One down. Only {k} to go!', 'Nice. Keep that energy.', 'Great. Now do the rest.'],
-    via: ['Ah, vias. Because 2D wasn\u2019t hard enough.', 'A tunnel! Very 3D. Very expensive.'],
-    cut: ['Careful. You just ripped up someone\u2019s wire.', 'That wire was working. Past tense.', 'Did you just delete a colleague\u2019s work?'],
-    idle: ['Just checking in. Any update?', 'Quick sync? It\u2019ll take two hours.', 'Is it done? Asking for me.', 'No rush. (Rush.)'],
-    eco: ['Small change request\u2026 should be trivial.', 'ECO! The memory block moved. Surprise!', 'Marketing wants a block right there. Just there.', 'Quick tweak from the client. Don\u2019t panic.'],
-    win3: ['Ship it! I\u2019ll tell the VP it was my idea.', 'Perfect. I knew you could do it. (I didn\u2019t.)', 'Flawless. Please don\u2019t ask for a raise.'],
-    win2: ['Good enough. Barely.', 'It works. Mostly. Ship it.'],
-    win1: ['It\u2019s\u2026 long. Did the wire get lost?', 'The machine did it shorter. Just saying.'],
-    beat: ['You beat the machine?! Don\u2019t tell HR.', 'Better than the tool. I\u2019m putting that in your review.'],
-  };
-  function say(text, ms) {
-    const box = $('r-boss'); if (!box) return;
-    $('r-bosstext').textContent = text; box.classList.remove('show'); void box.offsetWidth; box.classList.add('show');
-    clearTimeout(sayT); sayT = setTimeout(() => box.classList.remove('show'), ms || 4300);
-  }
+  // Short plain messages in the coaching line. No characters: only things the player actually needs to know.
+  let noticeUntil = 0;   // a notice stays up for its full time even if the screen refreshes
+  const say = (text, ms) => flashTip(text, ms);
   const cam = { yaw: -0.6, tilt: 1.0, vyaw: 0, drag: null, touched: 0 };
 
   function init(app) {
@@ -53,7 +36,7 @@ const RouteUI = (function () {
     daily = duel ? duel.token[0] === 'D' : !!o.daily;
     level = Math.min(Math.max(1, A.save.level | 0), 9999);
     $('r-chip').style.display = daily || duel ? 'none' : '';
-    $('r-sub').textContent = daily ? 'Daily challenge' : 'Beat the machine';
+    $('r-sub').textContent = daily ? 'Daily' : '';
     if (duel) { level = daily ? 0 : +duel.token.slice(1); puzzle = duel.puzzle; reset(); if (o.watch) replay = { shown: 0, paths: duel.paths, label: duel.name }; }
     else if (daily) { puzzle = WW.dailyLevel(); reset(); } else load(level);
     running = true; last = 0; cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
@@ -70,15 +53,19 @@ const RouteUI = (function () {
     active = -1; selected = -1; solvedShown = false; ripples = []; replay = null; lastWin = null; nextLayer = 0; tint = 0; blockedFlash = null; lock = puzzle.pairs.map(() => false);
     // layered boards open in 3D (you route directly on the stacked layers); big boards default to flat 2D
     const pref = A.save.view;
-    view3d = puzzle.layers === 2 && (pref ? pref === '3d' : puzzle.size <= 6); rotateMode = false;
+    view3d = puzzle.layers === 2 && pref === '3d'; rotateMode = false;   // 3D is opt-in: tilted cells are only 14-27 px apart on a phone
     cam.yaw = -0.6; cam.tilt = 0.95; cam.vyaw = 0; cam.drag = null;
     wasLinked = puzzle.pairs.map(() => false);
     ecoDone = false; ecoFlash = null; shake = 0; power = null; bursts = []; said = {}; lastAction = performance.now(); lastCutSay = 0;
     eco = !duel && (daily || level >= 8) && WW.rng((puzzle.seed | 0) + 99)() < 0.75;   // never in a duel: both players must face the same board   // some levels get a surprise change request mid-way
     clearTimeout(startT);
-    startT = setTimeout(() => say(puzzle.layers === 2 && !daily && level <= 7 ? pick(BOSS.layers) : pick(BOSS.start)), 450);
+    startT = setTimeout(() => {
+      const seen = A.save.demoSeen = A.save.demoSeen || {};
+      if (puzzle.blocked.length && !seen.blocked) { seen.blocked = 1; A.persist(); say('Striped blocks are in the way. No wire can pass through them.', 6000); return; }
+    }, 450);
     $('r-dots').innerHTML = puzzle.pairs.map(p => `<u style="--c:${COLORS[p.id % COLORS.length]}"></u>`).join('');
     $('win').classList.remove('show');
+    demo = demoFor();
     syncButtons(); layout(); hud();
     if (A.stats) A.stats.start('route', duel ? 'duel' : daily ? 'daily' : level);
   }
@@ -136,13 +123,14 @@ const RouteUI = (function () {
     if (two && tint > 0.01) { ctx.fillStyle = `rgba(120,100,255,${0.15 * tint})`; ctx.fillRect(0, 0, W, W); }   // the whole board tints violet while you are on the bottom layer
     ctx.fillStyle = 'rgba(255,255,255,.11)';
     for (let i = 0; i < n * n; i++) { const [x, y] = ctr(i); ctx.beginPath(); ctx.arc(x, y, cell * 0.045, 0, 7); ctx.fill(); }
-    st.blocked.forEach(b => {
-      const [x, y] = ctr(b), s = cell * 0.8;
-      ctx.fillStyle = 'rgba(255,255,255,.07)'; ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.lineWidth = cell * 0.03;
-      ctx.beginPath(); ctx.roundRect(x - s / 2, y - s / 2, s, s, cell * 0.16); ctx.fill(); ctx.stroke();
-      ctx.strokeStyle = 'rgba(255,255,255,.14)'; ctx.beginPath();
-      ctx.moveTo(x - s * 0.22, y - s * 0.22); ctx.lineTo(x + s * 0.22, y + s * 0.22);
-      ctx.moveTo(x + s * 0.22, y - s * 0.22); ctx.lineTo(x - s * 0.22, y + s * 0.22); ctx.stroke();
+    st.blocked.forEach(b => {   // a keep-out block: dark slab with amber hazard stripes (no X: that reads as a close button)
+      const [x, y] = ctr(b), s = cell * 0.8, h = s / 2;
+      ctx.save(); ctx.beginPath(); ctx.roundRect(x - h, y - h, s, s, cell * 0.16); ctx.clip();
+      ctx.fillStyle = 'rgba(8,12,28,.9)'; ctx.fillRect(x - h, y - h, s, s);
+      ctx.strokeStyle = 'rgba(251,191,36,.3)'; ctx.lineWidth = cell * 0.07;
+      for (let k = -s; k < s * 2; k += cell * 0.2) { ctx.beginPath(); ctx.moveTo(x - h + k, y + h); ctx.lineTo(x - h + k + s, y - h); ctx.stroke(); }
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(251,191,36,.5)'; ctx.lineWidth = cell * 0.035; ctx.beginPath(); ctx.roundRect(x - h, y - h, s, s, cell * 0.16); ctx.stroke();
     });
 
     st.blockedNodes.forEach(nd => {
@@ -157,7 +145,7 @@ const RouteUI = (function () {
       const [x, y] = ctr(ecoFlash.cell), p = (t - ecoFlash.t0), pulse = 0.5 + 0.5 * Math.sin(p * 9);
       ctx.strokeStyle = `rgba(255,107,107,${0.9 - p / 3})`; ctx.lineWidth = cell * 0.07; ctx.beginPath(); ctx.arc(x, y, cell * (0.5 + 0.12 * pulse), 0, 7); ctx.stroke();
       ctx.font = `800 ${cell * 0.22}px ui-rounded, system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = `rgba(255,140,140,${1 - p / 2.6})`; ctx.fillText(two && layerOf(ecoFlash.node) === 1 ? 'ECO \u00b7 L2' : 'ECO', Math.max(cell * 0.7, Math.min(W - cell * 0.7, x)), Math.max(cell * 0.3, y - cell * 0.62));
+      ctx.fillStyle = `rgba(255,140,140,${1 - p / 2.6})`; ctx.fillText(two && layerOf(ecoFlash.node) === 1 ? 'NEW BLOCK (under)' : 'NEW BLOCK', Math.max(cell * 0.7, Math.min(W - cell * 0.7, x)), Math.max(cell * 0.3, y - cell * 0.62));
     }
     if (blockedFlash && t - blockedFlash.t0 < 1.3) {   // the cell that stopped a layer change
       const [x, y] = ctr(blockedFlash.cell), p = (t - blockedFlash.t0) / 1.3;
@@ -215,6 +203,7 @@ const RouteUI = (function () {
       ctx.strokeStyle = r.c; ctx.globalAlpha = (1 - p) * 0.9; ctx.lineWidth = cell * 0.07 * (1 - p) + 1;
       ctx.beginPath(); ctx.arc(r.x, r.y, cell * (0.3 + 0.9 * p), 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
     });
+    drawDemo(t, c => ctr(c), cell);
     if (shake > 0) ctx.restore();
   }
 
@@ -249,7 +238,7 @@ const RouteUI = (function () {
     $('r-3d').style.display = two ? '' : 'none'; $('r-3d').textContent = view3d ? '2D' : '3D';
     $('r-elev').style.display = two ? '' : 'none';
     $('r-rotate').style.display = two && view3d ? '' : 'none';
-    $('r-rotate').classList.toggle('violet', rotateMode); $('r-rotate').textContent = rotateMode ? 'Draw' : 'Rotate';
+    $('r-rotate').classList.toggle('on', rotateMode); $('r-rotate').textContent = rotateMode ? 'Draw' : 'Rotate';
   }
   function proj() {
     const n = puzzle.size, W = cv.width;
@@ -290,7 +279,7 @@ const RouteUI = (function () {
         const [x, y] = wc(b), h = HALF / n * 0.78;
         const bq = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, c2]) => pr(x + a * h, y + c2 * h, z));
         ctx.beginPath(); bq.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath();
-        ctx.fillStyle = 'rgba(255,255,255,.14)'; ctx.fill();
+        ctx.fillStyle = 'rgba(251,191,36,.32)'; ctx.fill(); ctx.strokeStyle = 'rgba(251,191,36,.7)'; ctx.lineWidth = base * 0.03; ctx.stroke();
       });
       labels.push([l, l === 0 ? pr(0, -1.12, z) : pr(0, 1.12, z)]);
     };
@@ -356,7 +345,7 @@ const RouteUI = (function () {
       const q = P.nodeXY(ecoFlash.node), p = t - ecoFlash.t0, pulse = 0.5 + 0.5 * Math.sin(p * 9), u = base * q[2];
       ctx.strokeStyle = `rgba(255,107,107,${0.9 - p / 3})`; ctx.lineWidth = base * 0.07; ctx.beginPath(); ctx.arc(q[0], q[1], u * (0.5 + 0.12 * pulse), 0, 7); ctx.stroke();
       ctx.font = `800 ${base * 0.24}px ui-rounded, system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = `rgba(255,140,140,${1 - p / 2.6})`; ctx.fillText(layerOf(ecoFlash.node) === 1 ? 'ECO \u00b7 L2' : 'ECO', Math.max(base * 0.7, Math.min(W - base * 0.7, q[0])), Math.max(base * 0.3, q[1] - u * 0.7));
+      ctx.fillStyle = `rgba(255,140,140,${1 - p / 2.6})`; ctx.fillText(layerOf(ecoFlash.node) === 1 ? 'NEW BLOCK (under)' : 'NEW BLOCK', Math.max(base * 0.7, Math.min(W - base * 0.7, q[0])), Math.max(base * 0.3, q[1] - u * 0.7));
     }
     bursts = bursts.filter(b => t - b.t0 < 0.8);
     bursts.forEach(b => { const q = P.nodeXY(b.cell); b.parts.forEach(pt => { const age = t - b.t0, d = pt.s * base * age * 1.5;
@@ -366,6 +355,7 @@ const RouteUI = (function () {
     ripples = ripples.filter(r => t - r.t0 < 0.75);
     ripples.forEach(r => { const q = P.nodeXY(r.cell), p = (t - r.t0) / 0.75; ctx.strokeStyle = r.c; ctx.globalAlpha = (1 - p) * 0.9; ctx.lineWidth = base * 0.07 * (1 - p) + 1;
       ctx.beginPath(); ctx.arc(q[0], q[1], base * q[2] * (0.3 + 0.9 * p), 0, 7); ctx.stroke(); ctx.globalAlpha = 1; });
+    drawDemo(t, c => P.nodeXY(c), base);
     // board names on small pills, drawn last so wires never hide them
     ctx.font = `800 ${base * 0.28}px ui-rounded, system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     labels.forEach(([l, p]) => {
@@ -387,7 +377,6 @@ const RouteUI = (function () {
     const t = ms / 1000, dt = last ? Math.min(0.05, t - last) : 0.016; last = t;
     shake = Math.max(0, shake - dt * 2.2);
     if (puzzle && puzzle.layers === 2 && st) tint += ((layerNow() === 1 ? 1 : 0) - tint) * (1 - Math.exp(-dt * 9));
-    if (!solvedShown && !replay && !rotateMode && performance.now() - lastAction > 17000) { lastAction = performance.now(); say(pick(BOSS.idle)); }
     if (view3d && rotateMode && !cam.drag) {   // in Rotate mode: coast after a flick, then drift slowly when left alone
       cam.yaw += cam.vyaw * dt; cam.vyaw *= Math.pow(0.04, dt);
       if (!FX.reduced && performance.now() - cam.touched > 2500) cam.yaw += 0.22 * dt;
@@ -412,11 +401,11 @@ const RouteUI = (function () {
     $('r-conn').textContent = linked.filter(Boolean).length + '/' + puzzle.pairs.length;
     [...$('r-dots').children].forEach((d, i) => d.classList.toggle('on', linked[i]));
     const two = puzzle.layers === 2;
-    $('r-sub').textContent = replay ? (replay.label ? replay.label + '\u2019s routing' : 'The machine\u2019s routing') : duel ? 'Duel vs ' + duel.name + ' \u00b7 ' + duel.cost : view3d ? (rotateMode ? '3D \u00b7 rotating' : '3D routing') : two ? (daily ? 'Daily \u00b7 ' : '') + (layerNow() === 0 ? 'Layer 1 \u00b7 top' : 'Layer 2 \u00b7 bottom') : daily ? 'Daily challenge' : 'Beat the machine';
-    let tip = 'Drag from a pin to its partner';
-    if (puzzle.layers === 2) tip = level === 6 && !duel && !daily ? 'Wires can\u2019t touch. Drag across the other wire and yours dives underneath. The panel shows which layer it is on.'
-      : 'Drag across a wire to go under it. Tap Top or Bottom to choose the layer yourself.';
-    if (view3d && rotateMode) tip = 'Drag to rotate the chip. Tap Draw to go back to routing.';
+    $('r-sub').textContent = replay ? (replay.label ? replay.label + '\u2019s routing' : 'The machine\u2019s routing') : duel ? 'Duel vs ' + duel.name + ' \u00b7 ' + duel.cost : view3d ? (rotateMode ? '3D \u00b7 rotating' : '3D routing') : two ? (daily ? 'Daily \u00b7 ' : '') + (layerNow() === 0 ? 'Top layer' : 'Bottom layer') : daily ? 'Daily' : '';
+    let tip = 'Drag from a pin to its partner.';
+    if (puzzle.layers === 2) tip = level === 6 && !duel && !daily ? 'Drag across the other wire. Yours tunnels under it.' : 'Drag across a wire to tunnel under it.';
+    if (view3d && rotateMode) tip = 'Drag to spin the chip.';
+    if (demo) tip = level === 1 ? 'Watch the hand, then drag from a pin to its partner.' : 'Watch the hand: drag across the other wire.';
     if (puzzle.layers === 2) {   // the layer panel mirrors where the wire is, including automatic tunnels
       const ln = layerNow(), sid = active >= 0 ? active : selected, held = sid >= 0 && lock[sid] && ln === 1;
       $('r-up').classList.toggle('on', ln === 0); $('r-down').classList.toggle('on', ln === 1);
@@ -424,9 +413,9 @@ const RouteUI = (function () {
       $('r-down').querySelector('small').textContent = held ? 'held down' : ln === 1 ? 'wire is here' : 'tap to go down';
       $('r-elev').style.visibility = replay ? 'hidden' : '';
     }
-    $('r-tip').textContent = tip;
+    if (performance.now() >= noticeUntil) $('r-tip').textContent = tip;
   }
-  function flashTip(msg) { $('r-tip').textContent = msg; setTimeout(() => { if (running) hud(); }, 2200); }
+  function flashTip(msg, ms) { $('r-tip').textContent = msg; noticeUntil = performance.now() + (ms || 2600); clearTimeout(sayT); sayT = setTimeout(() => { if (running) hud(); }, (ms || 2600) + 20); }
 
   // The layer panel. Tap Top (go up) or Bottom (go down): the wire you are drawing moves there through a via at its tip
   // and stays there until you choose again. With no wire selected it picks the layer the next wire starts on.
@@ -439,7 +428,7 @@ const RouteUI = (function () {
       if (tl === l) { lock[id] = l === 1; FX.tick(); hud(); return; }                  // already there: just hold / release
       const target = l * N + tc;
       // never cut someone else's wire just to change layer: the spot must be free (or be this wire's own via, which undoes it)
-      if ((p.includes(target) || WW.openNode(st, target, id)) && WW.extend(st, id, target)) { lock[id] = l === 1; FX.flip(); hud(); if (!said.via) { said.via = 1; say(pick(BOSS.via)); } return; }
+      if ((p.includes(target) || WW.openNode(st, target, id)) && WW.extend(st, id, target)) { lock[id] = l === 1; FX.flip(); hud(); return; }
       FX.nope(); blockedFlash = { cell: tc, t0: performance.now() / 1000 };
       flashTip(l === 0 ? 'Can\u2019t go up here: the top layer is taken. Move a bit further.' : 'Can\u2019t go down here: the bottom layer is taken. Move a bit further.');
       const btn = $(l === 0 ? 'r-up' : 'r-down'); btn.classList.remove('hint'); void btn.offsetWidth; btn.classList.add('hint');
@@ -469,7 +458,40 @@ const RouteUI = (function () {
     puzzle.pairs.forEach(pr => { wasLinked[pr.id] = WW.isConnected(st, pr.id); });
     ecoFlash = { node, cell: cellOf(node), t0: performance.now() / 1000 };
     if (active < 0 && puzzle.layers === 2) { nextLayer = layerOf(node); selected = -1; }   // show the player where it landed
-    shake = 1; FX.nope(); say(pick(BOSS.eco), 5200); hud();
+    shake = 1; FX.nope(); say('A new block just dropped in. Route around it!', 4500); hud();
+  }
+
+  // A ghost hand performs the first drag(s) on the opening levels and loops until the player touches the board.
+  function demoFor() {
+    const seen = A.save.demoSeen = A.save.demoSeen || {};
+    if (duel || daily || seen[level]) return null;
+    const cells = m => m.map(n => n % N).filter((c, i, a) => i === 0 || c !== a[i - 1]);
+    const t0 = performance.now() / 1000;
+    if (level === 1) return { segs: [{ id: 0, cells: cells(puzzle.machine[0]) }], t0 };
+    if (level === 6) return { segs: [{ id: 0, cells: [4, 5, 6, 7] }, { id: 1, cells: [2, 6, 10, 14] }], t0 };   // the second drag crosses the first
+    return null;
+  }
+  function drawDemo(t, xy, unit) {
+    if (!demo || solvedShown || active >= 0 || replay || power) return;
+    const per = 0.42, pause = 0.8, segT = demo.segs.map(s => (s.cells.length - 1) * per), total = segT.reduce((a, b) => a + b + pause, 0) + 0.9;
+    let tt = (t - demo.t0) % total; if (tt < 0) tt += total;
+    let acc = 0, finger = null;
+    ctx.lineCap = ctx.lineJoin = 'round';
+    demo.segs.forEach((s, i) => {
+      const pts = s.cells.map(xy), local = tt - acc;
+      if (local >= 0) {
+        const upto = local >= segT[i] ? pts.length - 1 : local / per, kk = Math.floor(upto);
+        let end = pts[kk]; if (kk < pts.length - 1) { const f = upto - kk, nx = pts[kk + 1]; end = [pts[kk][0] + (nx[0] - pts[kk][0]) * f, pts[kk][1] + (nx[1] - pts[kk][1]) * f]; }
+        ctx.globalAlpha = local >= segT[i] ? 0.35 : 0.6; ctx.strokeStyle = COLORS[s.id % COLORS.length]; ctx.lineWidth = unit * 0.26;
+        ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let j = 1; j <= kk; j++) ctx.lineTo(pts[j][0], pts[j][1]); ctx.lineTo(end[0], end[1]); ctx.stroke(); ctx.globalAlpha = 1;
+        if (local < segT[i]) finger = end;
+      }
+      acc += segT[i] + pause;
+    });
+    if (finger) {
+      ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.shadowColor = '#fff'; ctx.shadowBlur = unit * 0.4; ctx.beginPath(); ctx.arc(finger[0], finger[1], unit * 0.2, 0, 7); ctx.fill(); ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = unit * 0.05; ctx.beginPath(); ctx.arc(finger[0], finger[1], unit * (0.32 + 0.04 * Math.sin(t * 8)), 0, 7); ctx.stroke();
+    }
   }
 
   // ---- input ----
@@ -490,6 +512,7 @@ const RouteUI = (function () {
 
   function down(e) {
     FX.unlock(); lastAction = performance.now();
+    if (demo && !replay) { demo = null; (A.save.demoSeen = A.save.demoSeen || {})[level] = 1; A.persist(); hud(); }   // the hand has done its job
     if (view3d && rotateMode) { cv.setPointerCapture(e.pointerId); cam.drag = { x: e.clientX, y: e.clientY, t: performance.now() }; cam.vyaw = 0; cam.touched = performance.now(); return; }
     if (replay || solvedShown) return;
     cv.setPointerCapture(e.pointerId);
@@ -507,7 +530,7 @@ const RouteUI = (function () {
     hud();
   }
 
-  // a step of routing finished: links, sparks, manager lines, ECO, win
+  // a step of routing finished: links, sparks, notices, the dropped block, win
   function afterStep(lensBefore, viasBefore) {
     if (active >= 0 && lock[active]) { const p = st.paths[active]; if (p.length && layerOf(p[p.length - 1]) === 0) lock[active] = false; }
     const linkedNow = puzzle.pairs.filter(pr => WW.isConnected(st, pr.id)).length;
@@ -520,12 +543,11 @@ const RouteUI = (function () {
           bursts.push({ x, y, c: col, t0: t, cell: cc, parts: Array.from({ length: 9 }, () => ({ a: Math.random() * 6.283, s: 0.7 + Math.random() * 1.3 })) });
         });
         FX.note(linkedNow - 1);   // each wire you link plays the next note up the scale
-        if (linkedNow === 1 && !said.first && linkedNow < puzzle.pairs.length) { said.first = 1; say(pick(BOSS.first).replace('{k}', puzzle.pairs.length - 1)); }
       }
       wasLinked[pr.id] = now;
     });
-    if (WW.viaCount(st) > viasBefore) { FX.flip(); if (!said.via) { said.via = 1; say(pick(BOSS.via)); } }   // it just tunnelled
-    if (st.paths.some((q, id) => id !== active && q.length < lensBefore[id]) && performance.now() - lastCutSay > 7000) { lastCutSay = performance.now(); say(pick(BOSS.cut)); }
+    if (WW.viaCount(st) > viasBefore) FX.flip();   // it just tunnelled
+    if (st.paths.some((q, id) => id !== active && q.length < lensBefore[id]) && performance.now() - lastCutSay > 7000) { lastCutSay = performance.now(); say('That crossing cut another wire. Draw it again.', 3200); }
     if (eco && !ecoDone && linkedNow >= Math.ceil(puzzle.pairs.length / 2) && linkedNow < puzzle.pairs.length) triggerEco();
     hud(); checkWin();
   }
@@ -534,8 +556,9 @@ const RouteUI = (function () {
     if (view3d && rotateMode) {
       if (!cam.drag) return;
       const dx = e.clientX - cam.drag.x, dy = e.clientY - cam.drag.y, now = performance.now(), dt = Math.max(8, now - cam.drag.t) / 1000;
-      cam.yaw += dx * 0.009; cam.tilt = Math.max(0.08, Math.min(1.45, cam.tilt + dy * 0.006));
-      cam.vyaw = Math.max(-6, Math.min(6, (dx * 0.009) / dt)); cam.drag = { x: e.clientX, y: e.clientY, t: now }; cam.touched = now; return;
+      // turntable feel: the near edge of the chip follows the finger sideways, and dragging down tips the chip toward top-down
+      cam.yaw -= dx * 0.009; cam.tilt = Math.max(0.08, Math.min(1.45, cam.tilt - dy * 0.006));
+      cam.vyaw = Math.max(-6, Math.min(6, -(dx * 0.009) / dt)); cam.drag = { x: e.clientX, y: e.clientY, t: now }; cam.touched = now; return;
     }
     if (active < 0) return;
     const c = touchCell(e); if (c < 0) return;
@@ -573,11 +596,10 @@ const RouteUI = (function () {
     power = { t0: performance.now() / 1000 };
     puzzle.pairs.forEach((pr, i) => setTimeout(() => FX.note(i + 2), 150 + i * 140));
     const pct = Math.round(WW.percentile(puzzle, cost) * 100);     // vs simulated players, until real players exist
-    const verdict = pick(beat ? BOSS.beat : s === 3 ? BOSS.win3 : s === 2 ? BOSS.win2 : BOSS.win1);
     const star = '\u2605'.repeat(s) + '\u2606'.repeat(3 - s);
     const mySolution = st.paths.map(p => p.slice());
     const link = () => Duel.make(token, mySolution, A.save.name);
-    const common = { stars: s, quote: `\u201c${verdict}\u201d \u2014 your manager`, delay: 1500 + puzzle.pairs.length * 120, retryLabel: 'Retry', retry: reset };
+    const common = { stars: s, delay: 1500 + puzzle.pairs.length * 120, retryLabel: 'Retry', retry: reset };
     if (duel) {
       const mine = cost, theirs = duel.cost, res = mine < theirs ? 'win' : mine > theirs ? 'lose' : 'tie';
       lastWin = Object.assign({}, common, {
@@ -592,12 +614,12 @@ const RouteUI = (function () {
     } else {
       lastWin = Object.assign({}, common, {
         title: beat ? 'You beat the machine!' : matched ? 'You matched the machine!' : 'Connected!',
-        msg: (beat ? `Your wiring cost ${cost}. The machine router needed ${par}.`
-          : matched ? `Same cost as the machine router: ${cost}. Can you find something even shorter?`
-          : `Your wiring cost ${cost}. The machine router managed ${par}. Match it for 3 stars.`) + ` Better than ${pct}% of simulated players.`,
+        msg: (beat ? `You used ${cost} wire. The machine used ${par}.`
+          : matched ? `Same as the machine: ${cost}. Can you do even less?`
+          : `You used ${cost} wire. The machine used ${par}. Match it for 3 stars.`) + ` Better than ${pct}% of simulated players.`,
         nextLabel: daily ? 'Home' : 'Next level', next: () => (daily ? A.show('home') : load(level + 1)),
         extra: { label: 'Watch the machine', fn: () => { replay = { shown: 0 }; $('win').classList.remove('show'); hud(); } },
-        card: { mode: 'ROUTE', headline: `${cost} vs ${par}`, sub: beat ? 'beat the machine router' : 'wiring cost vs machine router', stars: s, canvas: () => cv },
+        card: { mode: 'ROUTE', headline: `${cost} vs ${par}`, sub: beat ? 'beat the machine' : 'wire used vs the machine', stars: s, canvas: () => cv },
       });
       if (linkable()) { lastWin.shareLabel = 'Challenge'; lastWin.needName = true;
         lastWin.makeShare = () => ({ text: `Wire Weaver ${daily ? 'Daily ' + key : 'Route L' + level}: ${cost} (machine ${par}) ${star}\nBeat me on the same board:\n${link()}`, card: lastWin.card }); }

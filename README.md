@@ -4,12 +4,15 @@ Route the wires. Beat the machine.
 
 **Current focus: Route.** Connect matching pins on a two-layer chip. Wires can't touch, so **drag straight across another wire and it tunnels underneath automatically** (a tunnel costs 4). A real maze router sets par: match it for 3 stars, beat it if you can. Layered levels open in a 3D view of the stacked layers; A **Top / Bottom layer panel** always shows which layer your wire is on (including automatic tunnels) and lets you go up or down yourself; the board tints violet while you are underneath.
 
-Around it: a manager who comments on your work, mid-level change requests (ECOs), a power-on payoff, a daily challenge, a share-card image, and **"Your chip"**, a die that lights up as you earn stars until tape-out.
+Around it: a surprise block that drops in on some levels, a power-on payoff, a daily challenge, challenge-a-friend links, a share-card image, and **"Your chip"**, a die that lights up as you earn stars until it's alive.
 
 Split (partitioning) and Place (placement) are built, tested and parked behind a switch in `www/app.js`; open the app with `?modes=all` to see them.
 
 ### Challenges (multiplayer, no server)
-After winning, **Challenge** shares an image and a link. A friend opens the link, plays the *same board*, and the game compares costs (cheaper wiring wins). They can watch your route and send a rematch back. Everything lives in the URL: `#duel=1~<pack version>~<level>~<name>~<solution>`. The solution is replayed through the real rules on arrival, so a forged score is rejected (`WW.verifyPaths`). ECO surprises are off in duels so both players face the same board. Wins also show "better than N% of simulated players", a stand-in leaderboard that needs no backend.
+After winning, **Challenge** shares an image and a link. A friend opens the link, plays the *same board*, and the game compares costs (cheaper wiring wins). They can watch your route and send a rematch back. Everything lives in the URL: `#duel=1~<pack version>~<level>~<name>~<solution>`. The solution is replayed through the real rules on arrival, so a forged score is rejected (`WW.verifyPaths`). The surprise block is off in duels so both players face the same board. Wins also show "better than N% of simulated players", a stand-in leaderboard that needs no backend.
+
+### Audience and tone
+Aimed at a general audience, not chip engineers. Nothing player-facing should need chip-design knowledge or jargon, and there are no characters or jokes about the field; the game should just be fun to pick up and play. (Parked Split/Place and a few code names still use the theme internally.)
 
 ### Level pack
 Levels are not random. `tools/gen-route-pack.js` draws thousands of candidate boards and keeps those that hit a target difficulty curve, measured with a simulated player. Every layered level is certified **beatable by dragging alone**, and is stored with the machine's routing and a drag-only plan (`www/route-pack.js`, 100 levels). Regenerate with `node tools/gen-route-pack.js 100`. The daily puzzle is a pack level mirrored/rotated by the date.

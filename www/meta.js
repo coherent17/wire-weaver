@@ -1,4 +1,4 @@
-// Meta systems: local playtest stats, the share-card image, and "your chip" tape-out progress.
+// Meta systems: local playtest stats, the share-card image, and "your chip" power-up progress.
 // Nothing here talks to a network. Stats stay in localStorage until a tester chooses to copy/share a report.
 
 // ---------------------------------------------------------------- playtest stats (local only)
@@ -99,7 +99,7 @@ const Share = (function () {
 // ---------------------------------------------------------------- your chip: stars become a die that gets taped out
 const Chip = (function () {
   const TOTAL = 90, COLS = 10, ROWS = 9;
-  const MILESTONES = [[0.25, 'Netlist frozen'], [0.5, 'Floorplan signed off'], [0.75, 'Timing closed'], [1, 'TAPE-OUT!']];
+  const MILESTONES = [[0.25, 'First sparks'], [0.5, 'Lights on'], [0.75, 'Booting up'], [1, 'It\u2019s alive!']];
   const sum = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
   function stars(save) { return sum(save.best) + sum(save.split && save.split.best) + sum(save.place && save.place.best); }
   function progress(save) { const s = stars(save), f = Math.min(1, s / TOTAL); return { stars: s, total: TOTAL, frac: f, pct: Math.round(f * 100), milestone: MILESTONES.filter(m => f >= m[0]).pop(), next: MILESTONES.find(m => f < m[0]) }; }
@@ -109,7 +109,7 @@ const Chip = (function () {
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) tiles.push({ r, c, d: Math.hypot(c - cx, (r - cy) * 1.1) });
     tiles.sort((a, b) => a.d - b.d || a.r - b.r || a.c - b.c);
     const lit = new Set(tiles.slice(0, Math.min(TOTAL, p.stars)).map(t => t.r * COLS + t.c)), cols = ['#5eead4', '#a78bfa', '#fbbf24', '#ff6b8b'];
-    let out = `<svg viewBox="0 0 ${COLS * 22 + 24} ${ROWS * 22 + 24}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Your chip is ${p.pct}% taped out"><rect x="2" y="2" width="${COLS * 22 + 20}" height="${ROWS * 22 + 20}" rx="14" fill="#0b1226" stroke="rgba(255,255,255,.25)" stroke-width="2"/>`;
+    let out = `<svg viewBox="0 0 ${COLS * 22 + 24} ${ROWS * 22 + 24}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Your chip is ${p.pct}% powered up"><rect x="2" y="2" width="${COLS * 22 + 20}" height="${ROWS * 22 + 20}" rx="14" fill="#0b1226" stroke="rgba(255,255,255,.25)" stroke-width="2"/>`;
     for (let i = 0; i < 8; i++) { const x = 18 + i * ((COLS * 22 - 16) / 7); out += `<rect x="${x}" y="-1" width="6" height="8" fill="#fbbf24" opacity=".7"/><rect x="${x}" y="${ROWS * 22 + 17}" width="6" height="8" fill="#fbbf24" opacity=".7"/>`; }
     tiles.forEach(t => { const id = t.r * COLS + t.c, on = lit.has(id), q = Math.floor(t.c / (COLS / 2)) + 2 * Math.floor(t.r / (ROWS / 2));
       out += `<rect x="${12 + t.c * 22}" y="${12 + t.r * 22}" width="18" height="18" rx="4" fill="${on ? cols[q % 4] : 'rgba(255,255,255,.07)'}"${on ? ' opacity=".92"' : ''}/>`; });

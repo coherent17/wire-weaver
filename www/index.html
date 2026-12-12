@@ -104,32 +104,23 @@
     <div class="top">
       <button class="btn icon" data-home aria-label="Home">‹</button>
       <h2>Route<small id="r-sub">Connect the pins</small></h2>
+      <button class="btn icon" id="r-reset" aria-label="Restart level">↺</button>
       <button class="btn icon" id="r-3d" style="display:none;font-size:14px;font-weight:800" aria-label="3D view">3D</button>
       <button class="lvlchip" id="r-chip">Level <b id="r-lvl">1</b><span id="r-best"></span></button>
     </div>
     <div class="hud">
-      <div class="glass stat"><b id="r-len">0</b><small>Your cost</small></div>
+      <div class="glass stat"><b id="r-len">0</b><small>Wire used</small></div>
       <div class="glass stat"><b id="r-par">0</b><small>Machine</small></div>
       <div class="glass stat"><b id="r-conn">0/0</b><small>Linked</small><div class="dots" id="r-dots"></div></div>
     </div>
-    <div class="boss" id="r-boss">
-      <svg class="avatar" viewBox="0 0 48 48" aria-hidden="true">
-        <circle cx="24" cy="24" r="22" fill="#1b2347"/><path d="M9 42c2-9 8-12 15-12s13 3 15 12z" fill="#e5e7eb"/><path d="M24 31l-3 3.5 3 9 3-9z" fill="#ef4444"/>
-        <circle cx="24" cy="20" r="9" fill="#f6c9a0"/><path d="M15 18.5c1-8 17-8 18 0-4-3.2-14-3.2-18 0z" fill="#9ca3af"/>
-        <rect x="17.3" y="17.8" width="5.6" height="4.4" rx="1.4" fill="none" stroke="#1f2937" stroke-width="1"/><rect x="25.1" y="17.8" width="5.6" height="4.4" rx="1.4" fill="none" stroke="#1f2937" stroke-width="1"/>
-        <circle cx="20.1" cy="20" r="1.1" fill="#1f2937"/><circle cx="27.9" cy="20" r="1.1" fill="#1f2937"/><path d="M20.5 25q3.5 2.3 7 0" stroke="#1f2937" stroke-width="1.5" fill="none" stroke-linecap="round"/>
-      </svg>
-      <div class="bubble" id="r-bosstext"></div>
-    </div>
     <div class="stage" id="r-stage"><canvas id="r-board"></canvas></div>
-    <div class="tip" id="r-tip">Drag from a pin to its partner</div>
+    <div class="coach" id="r-boss">
+      <div class="tiptext" id="r-tip">Drag from a pin to its partner</div>
+    </div>
     <div class="elev" id="r-elev" style="display:none" role="group" aria-label="Wire layer">
       <button id="r-up" data-l="0"><b>▲ Top</b><small>go up</small></button>
       <button id="r-down" data-l="1"><b>▼ Bottom</b><small>go down</small></button>
-    </div>
-    <div class="bar">
-      <button class="btn" id="r-reset">Restart</button>
-      <button class="btn" id="r-rotate" style="display:none">Rotate</button>
+      <button id="r-rotate" class="rot" style="display:none">Rotate</button>
     </div>
   </section>
 

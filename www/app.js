@@ -9,7 +9,7 @@ const App = (function () {
   if (routeOnly) {
     $('app').classList.add('route-only');
     document.querySelector('.brand p').textContent = 'Route the wires. Beat the machine.';
-    document.querySelector('#about .help').innerHTML = "<b>Drag</b> from a pin to its matching partner. Wires can't touch, but if you drag straight across another wire it <b>tunnels underneath</b> automatically (a tunnel costs 4, so cross sparingly).<br><br>A real <b>machine router</b> sets par: match its cost for 3 stars, beat it if you can. On layered levels the <b>Top / Bottom</b> panel shows which layer your wire is on and lets you go up or down yourself (tap it, even with a second thumb while dragging). Tap <b>3D</b> to see both layers and <b>Rotate</b> to spin the chip.<br><br>This is the real chip-design problem of <b>routing</b>.";
+    document.querySelector('#about .help').innerHTML = "<b>Drag</b> from a pin to its matching partner. Wires can't touch, but if you drag straight across another wire it <b>tunnels underneath</b> automatically (a tunnel costs 4, so cross sparingly).<br><br>A <b>machine</b> sets the target: use no more wire than it does for 3 stars, and beat it if you can. On layered levels the <b>Top / Bottom</b> panel shows which layer your wire is on and lets you go up or down yourself (tap it, even with a second thumb while dragging). Tap <b>3D</b> to see both layers and <b>Rotate</b> to spin the chip.";
   }
 
   // ---- saved progress (localStorage; older single-game saves are upgraded in place) ----
@@ -114,7 +114,7 @@ const App = (function () {
     $('dailyPlaceSt').textContent = dp ? starText(dp, 3) : 'Play ›';
     $('soundBtn').textContent = save.sound ? 'Sound on' : 'Sound off';
     const p = Chip.progress(save);
-    $('chipTitle').textContent = `Your chip: ${p.pct}% taped out`;
+    $('chipTitle').textContent = `Your chip: ${p.pct}% powered up`;
     $('chipNext').textContent = p.next ? `Next: ${p.next[1]} at ${Math.ceil(p.next[0] * p.total)} \u2605 \u00b7 ${p.stars} so far` : `${p.stars} \u2605 \u00b7 shipped!`;
     $('chipFill').style.width = Math.max(2, p.pct) + '%';
   }
@@ -122,7 +122,7 @@ const App = (function () {
   function showChip() {
     const p = Chip.progress(save);
     $('die').innerHTML = Chip.svg(save);
-    $('chipmTitle').textContent = p.pct >= 100 ? 'TAPE-OUT!' : `Your chip: ${p.pct}%`;
+    $('chipmTitle').textContent = p.pct >= 100 ? 'IT\u2019S ALIVE!' : `Your chip: ${p.pct}%`;
     $('chipmText').textContent = `${p.stars} of ${p.total} stars. Earn stars in Split, Place and Route to light up the die.`;
     $('miles').innerHTML = Chip.MILESTONES.map(m => `<li class="${p.frac >= m[0] ? 'done' : ''}">${m[1]} \u00b7 ${Math.ceil(m[0] * p.total)} \u2605</li>`).join('');
     openModal('chipm');
