@@ -21,7 +21,7 @@ Levels are not random. `tools/gen-route-pack.js` draws thousands of candidate bo
 On iPhone: open the link in Safari, tap Share, then **Add to Home Screen** for a full-screen offline app.
 
 ## Playtesting
-About > *Send playtest report* copies a small JSON (platform, levels played, time per win, abandons, a 1-5 rating). It is stored only on the device and sent only if the tester taps Send. No accounts, no network calls.
+About > *Send playtest report* copies a small JSON (platform, levels played, time per win, abandons, a 1-5 rating). It is stored only on the device and sent only if the tester taps Send. No accounts, no network calls. After winning level 3 and level 6 a one-tap "How did that feel?" prompt asks once (low answers get a second tap for the reason); answers stay on the device and appear in the report under `feel`.
 
 ## Develop
 ```

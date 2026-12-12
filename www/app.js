@@ -49,7 +49,7 @@ const App = (function () {
     $('w-retry').textContent = o.retryLabel || 'Retry';
     $('w-next').textContent = o.nextLabel || 'Next';
     $('w-retry').onclick = () => { closeModal('win'); o.retry(); };
-    $('w-next').onclick = () => { closeModal('win'); o.next(); };
+    $('w-next').onclick = () => { closeModal('win'); o.next(); if (o.feel) setTimeout(() => askFeel(o.feel), 600); };   // ask after the next screen is up
     $('w-extra').style.display = o.extra ? '' : 'none';
     $('w-share').style.display = o.share || o.makeShare ? '' : 'none';
     $('w-extra').textContent = o.extra ? o.extra.label : '';
@@ -72,6 +72,28 @@ const App = (function () {
       if (!o.quiet && o.stars >= 1) { FX.win(o.stars); FX.confetti(o.stars === 3 ? 110 : 45); }
     }, o.quiet ? 80 : (o.delay || 380));
   }
+  // "How did that feel?": one tap, asked once after the first levels, stored on the device and added to the playtest report.
+  const FEEL = {
+    3: ['How did the first levels feel?', ['Didn\u2019t know what to do', 'Hard to touch', 'Too easy', 'Boring']],
+    6: ['How was going under a wire?', ['Didn\u2019t get how it works', 'Layer buttons confusing', 'Hard to touch', 'Too hard']],
+  };
+  function askFeel(level) {
+    const f = FEEL[level], key = 'L' + level; if (!f || Stats.hasFeel(key) || $('duelm').classList.contains('show')) return;
+    $('feelTitle').textContent = f[0];
+    $('feelFaces').style.display = ''; $('feelWhy').style.display = 'none'; $('feelThanks').style.display = 'none'; $('feelSkip').textContent = 'Skip';
+    $('feelChips').innerHTML = f[1].map(t => `<button>${t}</button>`).join('');
+    const thanks = () => { $('feelFaces').style.display = 'none'; $('feelWhy').style.display = 'none'; $('feelThanks').style.display = ''; $('feelSkip').textContent = 'Close'; FX.tick(); };
+    let rating = 0;
+    $('feelFaces').onclick = e => {
+      const b = e.target.closest('button'); if (!b) return; rating = +b.dataset.r; Stats.setFeel(key, rating);
+      if (rating <= 2) { $('feelFaces').style.display = 'none'; $('feelWhy').style.display = ''; } else thanks();   // happy answers finish in one tap
+    };
+    $('feelChips').onclick = e => { const b = e.target.closest('button'); if (!b) return; Stats.setFeel(key, rating, b.textContent); thanks(); };
+    $('feelSkip').onclick = () => { if (!Stats.hasFeel(key)) Stats.setFeel(key, 0, 'skipped'); closeModal('feelm'); };
+    $('feelSend').onclick = async () => { const r = await Stats.send(Stats.report()); $('feelSend').textContent = r === 'copied' ? 'Copied! Paste it to the developer' : r === 'shared' ? 'Thanks!' : 'Send to the developer'; };
+    openModal('feelm');
+  }
+
   // Challenges carry the sender's chosen name (a nickname, nothing else). Asked once.
   function askName(cb) {
     if (save.name) { cb(); return; }

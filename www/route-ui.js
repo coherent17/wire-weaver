@@ -599,7 +599,7 @@ const RouteUI = (function () {
     const star = '\u2605'.repeat(s) + '\u2606'.repeat(3 - s);
     const mySolution = st.paths.map(p => p.slice());
     const link = () => Duel.make(token, mySolution, A.save.name);
-    const common = { stars: s, delay: 1500 + puzzle.pairs.length * 120, retryLabel: 'Retry', retry: reset };
+    const common = { stars: s, feel: !duel && !daily && (level === 3 || level === 6) ? level : 0, delay: 1500 + puzzle.pairs.length * 120, retryLabel: 'Retry', retry: reset };
     if (duel) {
       const mine = cost, theirs = duel.cost, res = mine < theirs ? 'win' : mine > theirs ? 'lose' : 'tie';
       lastWin = Object.assign({}, common, {

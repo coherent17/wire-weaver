@@ -26,6 +26,10 @@ const Stats = (function () {
     cur = null;
   }
   function setRating(n) { d.rating = n; save(); }
+  // "How did that feel?" prompts: one record per prompt (rating 1-4, 0 = skipped, plus an optional one-tap reason)
+  const feel = () => (d.feel = d.feel || {});
+  function setFeel(key, rating, why) { feel()[key] = { r: rating, why: why || '', t: Date.now() }; save(); }
+  const hasFeel = key => !!feel()[key];
   const platform = () => /iPhone|iPad|iPod/.test(navigator.userAgent) ? 'iOS' : /Android/.test(navigator.userAgent) ? 'Android' : 'desktop';
   // A short, human-readable report a tester can paste into a message. No personal data.
   function report(extra) {
@@ -38,6 +42,7 @@ const Stats = (function () {
         threeStarLevels: Object.values(x.levels).filter(l => l.best === 3).length,
         hardest: lv.sort((a, b) => x.levels[b].tries - x.levels[a].tries).slice(0, 3).map(k => `L${k}:${x.levels[k].tries}tries`) };
     });
+    out.feel = Object.fromEntries(Object.entries(feel()).map(([k, v]) => [k, v.r + (v.why ? ' (' + v.why + ')' : '')]));
     if (extra) out.note = extra;
     return JSON.stringify(out);
   }
@@ -46,7 +51,7 @@ const Stats = (function () {
     try { await navigator.clipboard.writeText(text); return 'copied'; } catch (e) {}
     return 'failed';
   }
-  return { start, win, leave, setRating, report, send, get data() { return d; } };
+  return { start, win, leave, setRating, setFeel, hasFeel, report, send, get data() { return d; } };
 })();
 
 // ---------------------------------------------------------------- share card (an image, not just text)
