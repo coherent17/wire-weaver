@@ -1,0 +1,13 @@
+{
+  "name": "wire-weaver",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "test": "node test/logic.test.js"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/cli": "^9.2.0",
+    "@capacitor/core": "^9.2.0"
+  }
+}
