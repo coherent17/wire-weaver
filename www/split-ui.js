@@ -42,7 +42,7 @@ const SplitUI = (function () {
     if (daily) { puzzle = SP.dailyLevel(); reset(true); } else load(level);
     running = true; last = 0; cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
   }
-  function close() { running = false; cancelAnimationFrame(raf); $('win').classList.remove('show'); }
+  function close() { running = false; cancelAnimationFrame(raf); $('win').classList.remove('show'); A.stats && A.stats.leave('split'); }
 
   function load(l) {
     level = Math.max(1, Math.min(l, A.save.split.level));
@@ -54,6 +54,7 @@ const SplitUI = (function () {
     nodes = puzzle.positions.map(() => ({ x: 0.5, y: 0.5, tx: 0.5, ty: 0.5, c: 0, pop: 0, shake: 0 }));
     $('win').classList.remove('show');
     layout(true); hud();
+    if (A.stats) A.stats.start('split', daily ? 'daily' : level);
   }
 
   // ---- layout: each table is laid out separately with a force-directed pass ----
@@ -408,6 +409,7 @@ const SplitUI = (function () {
       sp.level = Math.max(sp.level, level + 1);
     }
     A.persist(); hud();
+    if (A.stats) A.stats.win('split', daily ? 'daily' : level, { stars: s, score: cut, par: puzzle.opt, hint: st.usedTidy });
     A.win({
       title: s === 3 ? 'Perfectly seated!' : 'Nicely done!', stars: s,
       msg: (s === 3 ? `${cut === 0 ? 'No drama at all' : cut + ' incident' + (cut === 1 ? '' : 's')}, and that’s the best possible.`
@@ -415,6 +417,7 @@ const SplitUI = (function () {
       quote: recap(),
       retryLabel: 'Retry', nextLabel: daily ? 'Home' : 'Next level',
       retry: reset, next: () => (daily ? A.show('home') : load(level + 1)),
+      card: { mode: 'SPLIT', headline: `${cut} drama`, sub: s === 3 ? 'the best possible seating' : `best possible: ${puzzle.opt}`, stars: s, canvas: () => cv },
       share: `Wire Weaver ${daily ? 'Daily Split ' + key : 'Split L' + level}: ${cut} broken ties (best ${puzzle.opt}) ${'★'.repeat(s)}${'☆'.repeat(3 - s)}\n${location.href.split('#')[0]}`,
     });
   }

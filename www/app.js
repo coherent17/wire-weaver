@@ -4,11 +4,12 @@ const App = (function () {
   const KEY = 'wireweaver.v1';
 
   // ---- saved progress (localStorage; older single-game saves are upgraded in place) ----
-  const save = { level: 1, best: {}, daily: {}, split: { level: 1, best: {} }, dailySplit: {}, sound: true };
+  const save = { level: 1, best: {}, daily: {}, split: { level: 1, best: {} }, dailySplit: {}, place: { level: 1, best: {} }, dailyPlace: {}, sound: true };
   try {
     const old = JSON.parse(localStorage.getItem(KEY) || '{}');
     Object.assign(save, old);
     save.split = Object.assign({ level: 1, best: {} }, old.split);
+    save.place = Object.assign({ level: 1, best: {} }, old.place);
   } catch (e) {}
   const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) {} };
   FX.setSound(save.sound);
@@ -17,8 +18,8 @@ const App = (function () {
   const sum = best => Object.values(best).reduce((a, b) => a + b, 0);
 
   // ---- screens ----
-  const screens = { home: $('home'), route: $('route'), split: $('split') };
-  const modules = { route: RouteUI, split: SplitUI };
+  const screens = { home: $('home'), route: $('route'), split: $('split'), place: $('place') };
+  const modules = { route: RouteUI, split: SplitUI, place: PlaceUI };
   let current = 'home';
   function show(name, arg) {
     if (modules[current] && modules[current].close) modules[current].close();
@@ -46,10 +47,11 @@ const App = (function () {
     $('w-extra').onclick = () => { closeModal('win'); o.extra.fn(); };
     $('w-share').textContent = 'Share';
     $('w-share').onclick = async () => {
-      try {
-        if (navigator.share) await navigator.share({ text: o.share });
-        else { await navigator.clipboard.writeText(o.share); $('w-share').textContent = 'Copied!'; }
-      } catch (e) {}
+      // an image card where the browser can share files (phones), otherwise it downloads the card and copies the text
+      let r = 'failed';
+      try { r = o.card ? await Share.send(o.card, o.share) : await Stats.send(o.share); } catch (e) {}
+      $('w-share').textContent = r === 'shared' ? 'Shared!' : r === 'saved' ? 'Saved image!' : r === 'copied' ? 'Copied!' : 'Share';
+      setTimeout(() => ($('w-share').textContent = 'Share'), 2400);
     };
     setTimeout(() => {
       $('win').classList.add('show');
@@ -82,22 +84,51 @@ const App = (function () {
   function refreshHome() {
     $('routeMeta').textContent = `Level ${save.level} · ${sum(save.best)} ★`;
     $('splitMeta').textContent = `Level ${save.split.level} · ${sum(save.split.best)} ★`;
-    const dr = save.daily[WW.dailySeed()], ds = save.dailySplit[WW.dailySeed()];
+    $('placeMeta').textContent = `Level ${save.place.level} · ${sum(save.place.best)} ★`;
+    const key = WW.dailySeed(), dr = save.daily[key], ds = save.dailySplit[key], dp = save.dailyPlace[key];
     $('dailyRouteSt').textContent = dr ? starText(dr, 3) : 'Play ›';
     $('dailySplitSt').textContent = ds ? starText(ds, 3) : 'Play ›';
+    $('dailyPlaceSt').textContent = dp ? starText(dp, 3) : 'Play ›';
     $('soundBtn').textContent = save.sound ? 'Sound on' : 'Sound off';
+    const p = Chip.progress(save);
+    $('chipTitle').textContent = `Your chip: ${p.pct}% taped out`;
+    $('chipNext').textContent = p.next ? `Next: ${p.next[1]} at ${Math.ceil(p.next[0] * p.total)} \u2605 \u00b7 ${p.stars} so far` : `${p.stars} \u2605 \u00b7 shipped!`;
+    $('chipFill').style.width = Math.max(2, p.pct) + '%';
   }
+  // "Your chip": every star lights a tile on the die; milestones are real tape-out stages
+  function showChip() {
+    const p = Chip.progress(save);
+    $('die').innerHTML = Chip.svg(save);
+    $('chipmTitle').textContent = p.pct >= 100 ? 'TAPE-OUT!' : `Your chip: ${p.pct}%`;
+    $('chipmText').textContent = `${p.stars} of ${p.total} stars. Earn stars in Split, Place and Route to light up the die.`;
+    $('miles').innerHTML = Chip.MILESTONES.map(m => `<li class="${p.frac >= m[0] ? 'done' : ''}">${m[1]} \u00b7 ${Math.ceil(m[0] * p.total)} \u2605</li>`).join('');
+    openModal('chipm');
+  }
+  $('chipBar').onclick = showChip; $('chipClose').onclick = () => closeModal('chipm');
+  $('chipm').addEventListener('click', e => { if (e.target === $('chipm')) closeModal('chipm'); });
+
+  // playtest report: counts only, nothing is sent unless the tester taps Send
+  function showFeedback() {
+    [...$('rating').children].forEach(b => b.classList.toggle('on', +b.dataset.r === Stats.data.rating));
+    closeModal('about'); openModal('feedback');
+  }
+  $('rating').onclick = e => { const b = e.target.closest('button'); if (!b) return; Stats.setRating(+b.dataset.r); [...$('rating').children].forEach(x => x.classList.toggle('on', x === b)); FX.tick(); };
+  $('feedbackBtn').onclick = showFeedback; $('feedbackClose').onclick = () => closeModal('feedback');
+  $('feedbackSend').onclick = async () => { const r = await Stats.send(Stats.report()); $('feedbackSend').textContent = r === 'copied' ? 'Copied! Paste it to me' : r === 'shared' ? 'Thanks!' : 'Send report'; setTimeout(() => ($('feedbackSend').textContent = 'Send report'), 3000); };
+  $('feedback').addEventListener('click', e => { if (e.target === $('feedback')) closeModal('feedback'); });
   $('goRoute').onclick = () => { FX.unlock(); show('route', {}); };
   $('goSplit').onclick = () => { FX.unlock(); show('split', {}); };
   $('dailyRoute').onclick = () => { FX.unlock(); show('route', { daily: true }); };
   $('dailySplit').onclick = () => { FX.unlock(); show('split', { daily: true }); };
+  $('goPlace').onclick = () => { FX.unlock(); show('place', {}); };
+  $('dailyPlace').onclick = () => { FX.unlock(); show('place', { daily: true }); };
   document.querySelectorAll('[data-home]').forEach(b => (b.onclick = () => show('home')));
   $('soundBtn').onclick = () => { save.sound = !save.sound; FX.setSound(save.sound); persist(); refreshHome(); if (save.sound) FX.tick(); };
   $('aboutBtn').onclick = () => openModal('about');
   $('aboutClose').onclick = () => closeModal('about');
 
-  const app = { save, persist, show, win, picker, starText, openModal, closeModal, $ };
-  RouteUI.init(app); SplitUI.init(app);
+  const app = { save, persist, show, win, picker, starText, openModal, closeModal, $, stats: Stats };
+  RouteUI.init(app); SplitUI.init(app); PlaceUI.init(app);
   refreshHome();
 
   // Works offline and installs to the home screen.

@@ -56,7 +56,7 @@ const RouteUI = (function () {
     if (daily) { puzzle = WW.dailyLevel(); reset(); } else load(level);
     running = true; last = 0; cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
   }
-  function close() { running = false; cancelAnimationFrame(raf); replay = null; $('win').classList.remove('show'); }
+  function close() { running = false; cancelAnimationFrame(raf); replay = null; $('win').classList.remove('show'); A.stats && A.stats.leave('route'); }
 
   function load(l) {
     level = Math.max(1, Math.min(l, A.save.level));
@@ -78,6 +78,7 @@ const RouteUI = (function () {
     $('r-dots').innerHTML = puzzle.pairs.map(p => `<u style="--c:${COLORS[p.id % COLORS.length]}"></u>`).join('');
     $('win').classList.remove('show');
     syncButtons(); layout(); hud();
+    if (A.stats) A.stats.start('route', daily ? 'daily' : level);
   }
 
   function layout() {
@@ -527,6 +528,7 @@ const RouteUI = (function () {
     }
     if (beat) A.save.beats = (A.save.beats | 0) + 1;
     A.persist(); hud();
+    if (A.stats) A.stats.win('route', daily ? 'daily' : level, { stars: s, score: cost, par });
     power = { t0: performance.now() / 1000 };
     puzzle.pairs.forEach((pr, i) => setTimeout(() => FX.note(i + 2), 150 + i * 140));
     const verdict = pick(beat ? BOSS.beat : s === 3 ? BOSS.win3 : s === 2 ? BOSS.win2 : BOSS.win1);
@@ -541,6 +543,7 @@ const RouteUI = (function () {
       retry: reset, next: () => (daily ? A.show('home') : load(level + 1)),
       extra: { label: 'Watch the machine', fn: () => { replay = { shown: 0 }; $('win').classList.remove('show'); hud(); } },
       share: `Wire Weaver ${daily ? 'Daily ' + key : 'Route L' + level}: ${cost} vs machine ${par} ${star}\n${location.href.split('#')[0]}`,
+      card: { mode: 'ROUTE', headline: `${cost} vs ${par}`, sub: beat ? 'beat the machine router' : 'wiring cost vs machine router', stars: s, canvas: () => cv },
     };
     A.win(lastWin);
   }

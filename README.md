@@ -1,13 +1,18 @@
 # Wire Weaver
 
-Tiny puzzles from the world of chip design, playable by anyone.
+Design a chip: **split it, place it, route it.** Three puzzles from the real chip-design flow, playable by anyone, each racing a *machine* opponent that sets par.
 
-- **Route** (routing): connect matching pins on a two-layer chip. Wires can't touch, so **drag straight across another wire and it tunnels underneath automatically** (a tunnel is two vias and costs 4; it surfaces again as soon as the top is free). Par is set by a machine maze router: match it for 3 stars, beat it for bragging rights. Layered levels open in a **3D view** with the two layers stacked (you drag over the top board; Rotate spins the chip), or switch to flat **2D** any time. Dive/Surface is an expert control that keeps a wire on the bottom layer on purpose. Your manager comments as you work, change requests (ECOs) land mid-level, and finished chips power on.
-- **Split** (partitioning): a seating-chart comedy. Seat named guests at two equal tables: friends want to share one, feuding guests (amber lightning) must be kept apart. Balanced min-cut with an exact brute-force optimum, so stars are fair. Guests react in speech bubbles and you get a gossip recap.
-- Daily challenge for each mode, saved progress, sound and haptics, works offline.
+1. **Split** (partitioning): a seating-chart comedy. Seat named guests at two equal tables: friends want to share one, feuding guests (amber lightning) must be kept apart. Exact brute-force optimum, so stars are fair.
+2. **Place** (placement): drag chip blocks around a grid so the wires between them get short. Total half-perimeter wirelength vs a simulated-annealing placer (verified optimal on the small levels).
+3. **Route** (routing): connect pins on a two-layer chip. Drag across a wire and it **tunnels underneath automatically** (a tunnel costs 4). Layered levels open in a 3D view of the stacked layers. Par comes from a maze router.
+
+Around them: a manager who comments on your work, mid-level change requests (ECOs), a power-on payoff, daily challenges, a Wordle-style **share card image**, and **"Your chip"**, a die that lights up as you earn stars until tape-out.
 
 **Play (web / iPhone):** https://coherent17.github.io/wire-weaver/
 On iPhone: open the link in Safari, tap Share, then **Add to Home Screen** for a full-screen offline app.
+
+## Playtesting
+About > *Send playtest report* copies a small JSON (platform, levels played, time per win, abandons, a 1-5 rating). It is stored only on the device and sent only if the tester taps Send. No accounts, no network calls.
 
 ## Develop
 ```

@@ -1,3 +1,12 @@
+// Older iPhones (Safari < 16) lack roundRect; the whole UI draws with it, so provide a fallback.
+if (typeof CanvasRenderingContext2D !== 'undefined' && !CanvasRenderingContext2D.prototype.roundRect) {
+  CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+    r = Math.max(0, Math.min(Array.isArray(r) ? r[0] : r || 0, Math.abs(w) / 2, Math.abs(h) / 2));
+    this.moveTo(x + r, y); this.arcTo(x + w, y, x + w, y + h, r); this.arcTo(x + w, y + h, x, y + h, r);
+    this.arcTo(x, y + h, x, y, r); this.arcTo(x, y, x + w, y, r); this.closePath();
+  };
+}
+
 // Sound, haptics and confetti. Everything is synthesised, so there are no asset files.
 const FX = (function () {
   let ctx = null, soundOn = true, reduced = false;
