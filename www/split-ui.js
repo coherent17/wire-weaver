@@ -308,6 +308,7 @@ const SplitUI = (function () {
         : `You broke ${cut}. The best possible is ${puzzle.opt}. Try again for more stars.`) + (st.usedTidy && s === 2 ? ' (Hints cap the score at 2 stars.)' : ''),
       retryLabel: 'Retry', nextLabel: daily ? 'Home' : 'Next level',
       retry: reset, next: () => (daily ? A.show('home') : load(level + 1)),
+      share: `Wire Weaver ${daily ? 'Daily Split ' + key : 'Split L' + level}: ${cut} broken ties (best ${puzzle.opt}) ${'★'.repeat(s)}${'☆'.repeat(3 - s)}\n${location.href.split('#')[0]}`,
     });
   }
 

@@ -35,6 +35,8 @@ html,body { margin:0; height:100%; background:var(--bg0); color:var(--text); ove
 .btn:disabled { opacity:.3; pointer-events:none; }
 .btn.primary { border:0; color:#052e29; background:linear-gradient(135deg,#7df5e0,#4fd1c5); box-shadow:0 8px 24px -8px rgba(94,234,212,.6); }
 .btn.violet { border:0; color:#1a1040; background:linear-gradient(135deg,#c4b5fd,#8b7bf5); box-shadow:0 8px 24px -8px rgba(167,139,250,.6); }
+.btn.small { padding:10px 6px; font-size:13px; font-weight:700; }
+.card .row.sub { margin-top:10px; }
 .icon { flex:0 0 auto; width:44px; height:44px; padding:0; display:grid; place-items:center; font-size:20px; }
 .btn.hint { position:relative; }
 .btn.pulse { animation:glow 1.4s ease-in-out infinite; }

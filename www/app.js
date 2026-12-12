@@ -38,7 +38,21 @@ const App = (function () {
     $('w-next').textContent = o.nextLabel || 'Next';
     $('w-retry').onclick = () => { closeModal('win'); o.retry(); };
     $('w-next').onclick = () => { closeModal('win'); o.next(); };
-    setTimeout(() => { $('win').classList.add('show'); if (o.stars >= 1) { FX.win(o.stars); if (o.stars === 3) FX.confetti(110); else FX.confetti(45); } }, 380);
+    $('w-extra').style.display = o.extra ? '' : 'none';
+    $('w-share').style.display = o.share ? '' : 'none';
+    $('w-extra').textContent = o.extra ? o.extra.label : '';
+    $('w-extra').onclick = () => { closeModal('win'); o.extra.fn(); };
+    $('w-share').textContent = 'Share';
+    $('w-share').onclick = async () => {
+      try {
+        if (navigator.share) await navigator.share({ text: o.share });
+        else { await navigator.clipboard.writeText(o.share); $('w-share').textContent = 'Copied!'; }
+      } catch (e) {}
+    };
+    setTimeout(() => {
+      $('win').classList.add('show');
+      if (!o.quiet && o.stars >= 1) { FX.win(o.stars); FX.confetti(o.stars === 3 ? 110 : 45); }
+    }, o.quiet ? 80 : 380);
   }
   function openModal(id) { $(id).classList.add('show'); }
   function closeModal(id) { $(id).classList.remove('show'); }
