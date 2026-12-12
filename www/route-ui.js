@@ -4,7 +4,7 @@ const RouteUI = (function () {
   const COLORS = ['#ff6b8b', '#5eead4', '#fbbf24', '#818cf8', '#fb923c', '#c084fc', '#4ade80', '#e2e8f0', '#38bdf8', '#a3e635'];
   let A, $, cv, ctx, stage, puzzle, st, active = -1, selected = -1, cell = 0, N = 0, level = 1, daily = false;
   let solvedShown = false, raf = 0, running = false, ripples = [], wasLinked = [], nextLayer = 0, tint = 0, blockedFlash = null, replay = null, lastWin = null, last = 0, duel = null, demo = null;
-  let view3d = false, rotateMode = false, lock = [];   // lock[id]: wire held on the bottom layer because the player chose Bottom
+  let view3d = false, rotateMode = false, lastPt = null, prefer3d = false, lock = [];   // lock[id]: wire held on the bottom layer because the player chose Bottom
   let eco = false, ecoDone = false, ecoFlash = null, shake = 0, power = null, bursts = [], lastAction = 0, lastCutSay = 0, said = {}, sayT = 0, startT = 0;
   const pick = a => a[Math.floor(Math.random() * a.length)];
   // Short plain messages in the coaching line. No characters: only things the player actually needs to know.
@@ -52,8 +52,7 @@ const RouteUI = (function () {
     st = WW.newState(puzzle); N = puzzle.size * puzzle.size;
     active = -1; selected = -1; solvedShown = false; ripples = []; replay = null; lastWin = null; nextLayer = 0; tint = 0; blockedFlash = null; lock = puzzle.pairs.map(() => false);
     // layered boards open in 3D (you route directly on the stacked layers); big boards default to flat 2D
-    const pref = A.save.view;
-    view3d = puzzle.layers === 2 && pref === '3d'; rotateMode = false;   // 3D is opt-in: tilted cells are only 14-27 px apart on a phone
+    view3d = puzzle.layers === 2 && (prefer3d || (A.save.viewV === 2 && A.save.view === '3d')); rotateMode = false;   // 3D is opt-in: tilted cells are only 14-27 px apart on a phone
     cam.yaw = -0.6; cam.tilt = 0.95; cam.vyaw = 0; cam.drag = null;
     wasLinked = puzzle.pairs.map(() => false);
     ecoDone = false; ecoFlash = null; shake = 0; power = null; bursts = []; said = {}; lastAction = performance.now(); lastCutSay = 0;
@@ -103,7 +102,7 @@ const RouteUI = (function () {
           if (run.length === 1) { const [x, y] = ctr(run[0]); ctx.fillStyle = col; ctx.globalAlpha = emph ? 1 : 0.3; ctx.beginPath(); ctx.arc(x, y, cell * (emph ? 0.15 : 0.08), 0, 7); ctx.fill(); ctx.globalAlpha = 1; }
           else if (emph) {
             if (layer === 1) { ctx.globalAlpha = 0.32; ctx.strokeStyle = '#a78bfa'; ctx.lineWidth = cell * 0.5; trace(); ctx.globalAlpha = 1; }   // violet halo: this wire is under
-            ctx.shadowColor = col; ctx.shadowBlur = cell * 0.45; ctx.strokeStyle = col; ctx.lineWidth = cell * 0.3; trace();
+            ctx.shadowColor = col; ctx.shadowBlur = cell * 0.45; ctx.strokeStyle = col; ctx.lineWidth = cell * 0.34; trace();
             ctx.shadowBlur = 0; ctx.strokeStyle = 'rgba(255,255,255,.38)'; ctx.lineWidth = cell * 0.07; trace();
           } else { ctx.globalAlpha = 0.6; ctx.strokeStyle = col; ctx.lineWidth = cell * 0.15; ctx.setLineDash([cell * 0.2, cell * 0.14]); trace(); ctx.setLineDash([]); ctx.globalAlpha = 1; }   // tunnels run dashed underneath
         }
@@ -180,7 +179,7 @@ const RouteUI = (function () {
     puzzle.pairs.forEach(pr => {
       const col = COLORS[pr.id % COLORS.length], linked = connected[pr.id];
       [pr.a, pr.b].forEach(c => {
-        const [x, y] = ctr(c), r = cell * 0.27 * (active === pr.id ? 1.1 : 1);
+        const [x, y] = ctr(c), r = cell * 0.31 * (active === pr.id ? 1.1 : 1);
         const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
         g.addColorStop(0, '#fff'); g.addColorStop(0.25, col); g.addColorStop(1, col);
         ctx.shadowColor = col; ctx.shadowBlur = cell * (linked ? 0.55 : 0.3);
@@ -230,7 +229,7 @@ const RouteUI = (function () {
   function set3D(on, user) {
     if (puzzle.layers < 2 || (on && active >= 0)) return;
     view3d = on; rotateMode = false; cam.drag = null; cam.touched = performance.now();
-    if (user) { A.save.view = on ? '3d' : '2d'; A.persist(); }
+    prefer3d = on;   // remembered for this visit only
     syncButtons(); hud();
   }
   function syncButtons() {
@@ -495,20 +494,25 @@ const RouteUI = (function () {
   }
 
   // ---- input ----
-  function cellAt(e) {
-    const r = cv.getBoundingClientRect();
-    const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
-    if (x < 0 || y < 0 || x >= 1 || y >= 1) return -1;
-    return Math.floor(y * puzzle.size) * puzzle.size + Math.floor(x * puzzle.size);
+  // Everything below works in canvas pixels, for both the flat and the 3D view.
+  function fingerCanvas(ev) { const q = cv.getBoundingClientRect(), k = cv.width / q.width; return [(ev.clientX - q.left) * k, (ev.clientY - q.top) * k]; }
+  function cellAtCanvas(x, y) {
+    const n = puzzle.size;
+    if (view3d) {   // the finger touches the TOP board, so unproject onto it (the wire tunnels below by itself)
+      const P = proj(), [wx, wy] = P.unproject(x, y, P.zOf(0));
+      const col = Math.floor((wx + P.HALF) / (2 * P.HALF) * n), row = Math.floor((wy + P.HALF) / (2 * P.HALF) * n);
+      return col < 0 || row < 0 || col >= n || row >= n ? -1 : row * n + col;
+    }
+    const col = Math.floor(x / cell), row = Math.floor(y / cell);
+    return x < 0 || y < 0 || col >= n || row >= n ? -1 : row * n + col;
   }
-  // 3D: the finger touches the TOP board, so find the cell under it (the wire tunnels below by itself)
-  function cellAt3(e) {
-    const r = cv.getBoundingClientRect(), k = cv.width / r.width, P = proj();
-    const [x, y] = P.unproject((e.clientX - r.left) * k, (e.clientY - r.top) * k, P.zOf(0));
-    const col = Math.floor((x + P.HALF) / (2 * P.HALF) * P.n), row = Math.floor((y + P.HALF) / (2 * P.HALF) * P.n);
-    return col < 0 || row < 0 || col >= P.n || row >= P.n ? -1 : row * P.n + col;
+  // where a cell sits under the finger (the top board), and how many pixels one cell is there
+  function centerCanvas(c) {
+    if (!view3d) { const [x, y] = ctr(c); return [x, y, cell]; }
+    const P = proj(), [wx, wy] = P.wc(c), q = P.pr(wx, wy, P.zOf(0));
+    return [q[0], q[1], P.base * q[2]];
   }
-  const touchCell = e => (view3d ? cellAt3(e) : cellAt(e));
+  const touchCell = e => { const [x, y] = fingerCanvas(e); return cellAtCanvas(x, y); };
 
   function down(e) {
     FX.unlock(); lastAction = performance.now();
@@ -516,6 +520,7 @@ const RouteUI = (function () {
     if (view3d && rotateMode) { cv.setPointerCapture(e.pointerId); cam.drag = { x: e.clientX, y: e.clientY, t: performance.now() }; cam.vyaw = 0; cam.touched = performance.now(); return; }
     if (replay || solvedShown) return;
     cv.setPointerCapture(e.pointerId);
+    lastPt = fingerCanvas(e);
     const c = touchCell(e); if (c < 0) return;
     active = WW.begin(st, c);          // a pin, or any wire passing through this cell on either layer
     if (active >= 0) {
@@ -561,20 +566,41 @@ const RouteUI = (function () {
       cam.vyaw = Math.max(-6, Math.min(6, -(dx * 0.009) / dt)); cam.drag = { x: e.clientX, y: e.clientY, t: now }; cam.touched = now; return;
     }
     if (active < 0) return;
-    const c = touchCell(e); if (c < 0) return;
-    const n = puzzle.size, lensBefore = st.paths.map(p => p.length), viasBefore = WW.viaCount(st); lastAction = performance.now();
-    for (let guard = 0; guard < 24; guard++) {   // walk cell by cell so a fast swipe cannot skip a neighbour
-      const p = st.paths[active], cur = cellOf(p[p.length - 1]);
-      if (cur === c) break;
-      const cr = Math.floor(cur / n), cc = cur % n, tr = Math.floor(c / n), tc = c % n;
-      const next = Math.abs(tr - cr) >= Math.abs(tc - cc) ? (cr + Math.sign(tr - cr)) * n + cc : cr * n + cc + Math.sign(tc - cc);
-      if (!WW.drag(st, active, next, { stay: lock[active] })) break;
-    }
+    const lensBefore = st.paths.map(p => p.length), viasBefore = WW.viaCount(st); lastAction = performance.now();
+    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : null;   // the browser may batch several finger samples into one event
+    for (const ev of (evs && evs.length ? evs : [e])) { const [x, y] = fingerCanvas(ev); followFinger(x, y); }
     afterStep(lensBefore, viasBefore);
+  }
+
+  // The wire follows the line the finger actually travelled, sampled finely so nothing is skipped, one cell at a time.
+  // It never completes a route by itself: if the finger gets far from the tip (a lag spike, a jump), the wire waits
+  // until the finger is back near it, and it grows at most 3 cells per touch sample.
+  const LEASH = 2.3;   // in cells
+  function followFinger(x, y) {
+    const from = lastPt || [x, y]; lastPt = [x, y];
+    const n = puzzle.size, tipOf = () => { const p = st.paths[active]; return cellOf(p[p.length - 1]); };
+    const [, , unit0] = centerCanvas(tipOf()), dist = Math.hypot(x - from[0], y - from[1]);
+    const steps = Math.max(1, Math.ceil(dist / (unit0 * 0.25)));
+    let grown = 0;
+    for (let i = 1; i <= steps && grown < 3; i++) {
+      const sx = from[0] + (x - from[0]) * i / steps, sy = from[1] + (y - from[1]) * i / steps, c = cellAtCanvas(sx, sy), tc = tipOf();
+      if (c < 0 || c === tc) continue;
+      const [tx, ty, unit] = centerCanvas(tc);
+      if (Math.hypot(sx - tx, sy - ty) > unit * LEASH) continue;                     // too far from the wire: it waits for the finger
+      const tr = Math.floor(tc / n), tcol = tc % n, cr = Math.floor(c / n), ccol = c % n, dr = cr - tr, dc = ccol - tcol;
+      const go = cellId => WW.drag(st, active, cellId, { stay: lock[active] });
+      if (Math.abs(dr) + Math.abs(dc) === 1) { if (!go(c)) break; grown++; }
+      else if (Math.abs(dr) === 1 && Math.abs(dc) === 1) {                          // a diagonal crossing: go round whichever corner the finger passed nearer
+        const m1 = tr * n + ccol, m2 = cr * n + tcol, d = m => { const [mx, my] = centerCanvas(m); return Math.hypot(sx - mx, sy - my); };
+        const [first, second] = d(m1) <= d(m2) ? [m1, m2] : [m2, m1];
+        if (go(first) || go(second)) { if (!go(c)) break; grown += 2; } else break;
+      }
+      // anything farther than a diagonal means the finger raced ahead of the wire: ignore it, the wire catches up
+    }
   }
   function up() {
     if (view3d && rotateMode) { cam.drag = null; cam.touched = performance.now(); return; }
-    active = -1; hud();
+    active = -1; lastPt = null; hud();
   }
 
   const linkable = () => puzzle.pairs && !(level > 100 && !daily);   // pack levels and the daily can be challenged

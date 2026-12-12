@@ -20,6 +20,7 @@ const App = (function () {
     save.split = Object.assign({ level: 1, best: {} }, old.split);
     save.place = Object.assign({ level: 1, best: {} }, old.place);
   } catch (e) {}
+  if (save.viewV !== 2) { delete save.view; save.viewV = 2; }   // an old remembered 3D choice is dropped: 3D is a per-visit peek now
   const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) {} };
   FX.setSound(save.sound);
 
