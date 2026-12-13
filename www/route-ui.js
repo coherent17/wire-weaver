@@ -594,6 +594,10 @@ const RouteUI = (function () {
           bursts.push({ x, y, c: col, t0: t, cell: cc, parts: Array.from({ length: 9 }, () => ({ a: Math.random() * 6.283, s: 0.7 + Math.random() * 1.3 })) });
         });
         FX.note(linkedNow - 1);   // each wire you link plays the next note up the scale
+        if (linkedNow < puzzle.pairs.length && puzzle.machine && puzzle.machine[pr.id]) {   // live score against the machine, wire by wire
+          const netCost = q => q.reduce((s, nd, i) => s + (i === 0 ? 0 : (nd % N === q[i - 1] % N ? WW.VIA : 1)), 0), mine = netCost(st.paths[pr.id]), theirs = netCost(puzzle.machine[pr.id]), d = mine - theirs;
+          say(d < 0 ? `Linked! ${-d} less wire than the machine used.` : d === 0 ? 'Linked! Same wire as the machine.' : `Linked! ${d} more wire than the machine used.`, 2200);
+        }
       }
       wasLinked[pr.id] = now;
     });
@@ -703,8 +707,8 @@ const RouteUI = (function () {
       lastWin = Object.assign({}, common, {
         title: beat ? 'You beat the machine!' : matched ? 'You matched the machine!' : 'Connected!',
         msg: (beat ? `You used ${cost} wire. The machine used ${par}.`
-          : matched ? `Same as the machine: ${cost}. Can you do even less?`
-          : `You used ${cost} wire. The machine used ${par}. Match it for 3 stars.`) + ` Better than ${pct}% of simulated players.`,
+          : matched ? `Same wire as the machine: ${cost}. A perfect match!`
+          : `You used ${cost} wire. The machine used ${par}. Match it for 3 stars.`) + (pct >= 60 ? ` Better than ${pct}% of simulated players.` : ''),
         nextLabel: daily ? 'Home' : 'Next level', next: () => (daily ? A.show('home') : load(level + 1)),
         extra: { label: 'Watch the machine', fn: () => { replay = { shown: 0 }; $('win').classList.remove('show'); hud(); } },
         card: { mode: 'ROUTE', headline: `${cost} vs ${par}`, sub: beat ? 'beat the machine' : 'wire used vs the machine', stars: s, canvas: () => cv },
