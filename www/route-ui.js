@@ -620,19 +620,17 @@ const RouteUI = (function () {
   // A thumb hides what it touches, so touch players also get a magnifier bubble above the thumb (drawLoupe).
   function leadPoint(raw) { rawNow = raw; return raw; }
   function drawLoupe() {
-    if (!useOff || !rawNow || active < 0 || replay || power || solvedShown) return;
-    const k = cv.width / cv.getBoundingClientRect().width, R = Math.max(cell * 1.15, 56 * k), Z = 1.9, [fx, fy] = rawNow;
-    let cx = fx, cy = fy - R * 1.9 - cell * 0.2;
-    if (cy - R < 4) cy = fy + R * 1.9 + cell * 0.2;                           // near the top edge: show it below the thumb instead
-    cx = Math.max(R + 4, Math.min(cv.width - R - 4, cx)); cy = Math.max(R + 4, Math.min(cv.height - R - 4, cy));
-    const sr = R / Z;
+    if (view3d || !useOff || !rawNow || active < 0 || replay || power || solvedShown) return;   // 2D only: in 3D it just hides the board
+    const k = cv.width / cv.getBoundingClientRect().width, R = 40 * k, Z = 2.2, m = 8 * k, [fx, fy] = rawNow;
+    // parked in the board corner farthest from the thumb, so it never covers the cells you are about to draw through
+    const cx = fx > cv.width / 2 ? m + R : cv.width - m - R, cy = fy > cv.height / 2 ? m + R : cv.height - m - R, sr = R / Z;
     ctx.save();
     ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fillStyle = '#0b1020'; ctx.fill(); ctx.clip();
     ctx.drawImage(cv, fx - sr, fy - sr, sr * 2, sr * 2, cx - R, cy - R, R * 2, R * 2);
     ctx.restore();
-    ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = Math.max(2, cell * 0.05); ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.stroke();
-    ctx.strokeStyle = COLORS[active % COLORS.length]; ctx.lineWidth = Math.max(1.5, cell * 0.03);
-    ctx.beginPath(); ctx.arc(cx, cy, cell * 0.12, 0, 7); ctx.stroke();       // marks the exact point under the finger
+    ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 2 * k; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.stroke();
+    ctx.strokeStyle = COLORS[active % COLORS.length]; ctx.lineWidth = 1.5 * k;
+    ctx.beginPath(); ctx.arc(cx, cy, 5 * k, 0, 7); ctx.stroke();               // the exact point under the thumb
   }
   function up() {
     if (view3d && rotateMode) { cam.drag = null; cam.touched = performance.now(); return; }
