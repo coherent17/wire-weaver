@@ -188,6 +188,9 @@ html,body { margin:0; height:100%; background:var(--bg0); color:var(--text); ove
 #nameInput:focus { border-color:var(--teal); box-shadow:0 0 0 3px rgba(94,234,212,.2); }
 
 /* the layer elevator: always shows which layer the wire is on, and lets you change it */
+.pad { display:flex; gap:8px; }
+.pad button { flex:1; height:44px; border:2px solid var(--line); border-radius:16px; font:inherit; font-size:20px; color:var(--text); background:var(--glass); cursor:pointer; touch-action:none; user-select:none; -webkit-user-select:none; }
+.pad button:active, .pad button.held { background:rgba(167,139,250,.28); border-color:#a78bfa; transform:scale(.97); }
 .elev { display:flex; gap:10px; }
 .elev button { flex:1; border:2px solid var(--line); border-radius:18px; padding:9px 8px 8px; font:inherit; color:var(--text); background:var(--glass); cursor:pointer; text-align:center; line-height:1.15;
   transition:background .25s, border-color .25s, box-shadow .25s, transform .12s, opacity .25s; opacity:.72; }
@@ -233,4 +236,4 @@ html,body { margin:0; height:100%; background:var(--bg0); color:var(--text); ove
 
 /* the board gets the full width of the phone */
 #route { padding-left:8px; padding-right:8px; }
-#route .top, #route .hud, #route .coach, #route .elev { margin-left:4px; margin-right:4px; }
+#route .top, #route .hud, #route .coach, #route .elev, #route .pad { margin-left:4px; margin-right:4px; }

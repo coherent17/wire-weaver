@@ -25,6 +25,11 @@ const RouteUI = (function () {
     [$('r-up'), $('r-down')].forEach(b => b.addEventListener('pointerdown', e => { e.preventDefault(); chooseLayer(+b.dataset.l); }));
     window.addEventListener('keydown', e => { if (running && e.code === 'Space') { e.preventDefault(); chooseLayer(1 - layerNow()); } });
     $('r-3d').addEventListener('pointerdown', e => { e.preventDefault(); set3D(!view3d, true); FX.tick(); });
+    $('r-pad').querySelectorAll('button').forEach(b => {   // arrows: one cell per tap, repeating while held
+      let t1 = 0, t2 = 0; const stop = () => { clearTimeout(t1); clearInterval(t2); b.classList.remove('held'); };
+      b.addEventListener('pointerdown', e => { e.preventDefault(); stop(); b.classList.add('held'); stepArrow(b.dataset.d); t1 = setTimeout(() => { t2 = setInterval(() => stepArrow(b.dataset.d), 150); }, 380); });
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach(n => b.addEventListener(n, stop));
+    });
     $('r-result').addEventListener('pointerdown', e => { e.preventDefault(); if (lastWin) A.win(Object.assign({}, lastWin, { quiet: true, delay: 80 })); });
     $('r-nextrev').addEventListener('pointerdown', e => { e.preventDefault(); if (lastWin && lastWin.next) lastWin.next(); });
     $('r-rotate').addEventListener('pointerdown', e => { e.preventDefault(); rotateMode = !rotateMode; cam.touched = performance.now(); syncButtons(); hud(); FX.tick(); });
@@ -242,11 +247,31 @@ const RouteUI = (function () {
     const two = puzzle.layers === 2;
     $('r-3d').style.display = two ? '' : 'none'; $('r-3d').textContent = view3d ? '2D' : '3D';
     $('r-elev').style.display = two || reviewing ? '' : 'none';
+    $('r-pad').style.display = two && view3d && !reviewing ? '' : 'none';
     $('r-up').style.display = $('r-down').style.display = reviewing ? 'none' : '';
     $('r-result').style.display = $('r-nextrev').style.display = reviewing ? '' : 'none';
     $('r-rotate').style.display = two && view3d ? '' : 'none';
     $('r-rotate').classList.toggle('on', rotateMode); $('r-rotate').textContent = rotateMode ? 'Draw' : 'Rotate';
   }
+  // Arrow pad (3D): moves the selected wire's tip one cell in the direction the arrow points ON SCREEN, however the chip is rotated.
+  function stepArrow(dir) {
+    if (!view3d || replay || solvedShown || reviewing) return;
+    const id = active >= 0 ? active : selected;
+    if (id < 0 || !st.paths[id].length) { FX.nope(); flashTip('Tap a pin first, then use the arrows.', 2200); return; }
+    const n = puzzle.size, P = proj(), p = st.paths[id], tc = cellOf(p[p.length - 1]), [wx, wy] = P.wc(tc), z = P.zOf(layerOf(p[p.length - 1])), s = 2 * P.HALF / n;
+    const o = P.pr(wx, wy, z), vec = (dx, dy) => { const q = P.pr(wx + dx, wy + dy, z); return [q[0] - o[0], q[1] - o[1]]; };
+    const want = { L: [-1, 0], R: [1, 0], U: [0, -1], D: [0, 1] }[dir];
+    const cands = [[1, 0, vec(s, 0)], [-1, 0, vec(-s, 0)], [0, 1, vec(0, s)], [0, -1, vec(0, -s)]];   // board step (dcol, drow) and where it points on screen
+    let best = null, bs = -2;
+    cands.forEach(([dc, dr, v]) => { const sc = (v[0] * want[0] + v[1] * want[1]) / (Math.hypot(v[0], v[1]) || 1); if (sc > bs) { bs = sc; best = [dc, dr]; } });
+    const col = tc % n + best[0], row = Math.floor(tc / n) + best[1];
+    if (col < 0 || row < 0 || col >= n || row >= n) { FX.tick(); return; }
+    const lensBefore = st.paths.map(q => q.length), viasBefore = WW.viaCount(st), prev = active; lastAction = performance.now(); active = id; selected = id;
+    const ok = WW.drag(st, id, row * n + col, { stay: lock[id] });
+    if (!ok) { FX.nope(); blockedFlash = { cell: row * n + col, t0: performance.now() / 1000 }; }
+    afterStep(lensBefore, viasBefore); if (!solvedShown) active = prev;
+  }
+
   function proj() {
     const n = puzzle.size, W = cv.width;
     const cyaw = Math.cos(cam.yaw), syaw = Math.sin(cam.yaw), ct = Math.cos(cam.tilt), sn = Math.sin(cam.tilt);
@@ -341,11 +366,12 @@ const RouteUI = (function () {
       });
     });
     // glowing head on the wire you are drawing
-    if (!replay && !power && active >= 0 && st.paths[active].length) {
-      const q = P.nodeXY(st.paths[active][st.paths[active].length - 1]);
-      ctx.fillStyle = '#fff'; ctx.shadowColor = COLORS[active % COLORS.length]; ctx.shadowBlur = base * 0.6;
+    const gid = active >= 0 ? active : (selected >= 0 && !reviewing && !WW.isConnected(st, selected) ? selected : -1);
+    if (!replay && !power && gid >= 0 && st.paths[gid].length) {
+      const q = P.nodeXY(st.paths[gid][st.paths[gid].length - 1]);
+      ctx.fillStyle = '#fff'; ctx.shadowColor = COLORS[gid % COLORS.length]; ctx.shadowBlur = base * 0.6;
       ctx.beginPath(); ctx.arc(q[0], q[1], base * q[2] * (0.13 + 0.02 * Math.sin(t * 10)), 0, 7); ctx.fill(); ctx.shadowBlur = 0;
-      if (layerOf(st.paths[active][st.paths[active].length - 1]) === 1) { const tx = 'UNDER', w = ctx.measureText(tx).width; ctx.font = `800 ${base * 0.24}px ui-rounded, system-ui, sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; const ww = ctx.measureText(tx).width + base * 0.3; ctx.fillStyle = 'rgba(167,139,250,.95)'; ctx.beginPath(); ctx.roundRect(q[0] + base * 0.2, q[1] - base * 0.45, ww, base * 0.36, base * 0.18); ctx.fill(); ctx.fillStyle = '#1a1040'; ctx.fillText(tx, q[0] + base * 0.35, q[1] - base * 0.27); }
+      if (layerOf(st.paths[gid][st.paths[gid].length - 1]) === 1) { const tx = 'UNDER', w = ctx.measureText(tx).width; ctx.font = `800 ${base * 0.24}px ui-rounded, system-ui, sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; const ww = ctx.measureText(tx).width + base * 0.3; ctx.fillStyle = 'rgba(167,139,250,.95)'; ctx.beginPath(); ctx.roundRect(q[0] + base * 0.2, q[1] - base * 0.45, ww, base * 0.36, base * 0.18); ctx.fill(); ctx.fillStyle = '#1a1040'; ctx.fillText(tx, q[0] + base * 0.35, q[1] - base * 0.27); }
     }
     // effects on top of the boards
     if (ecoFlash && t - ecoFlash.t0 < 4) {
@@ -413,6 +439,7 @@ const RouteUI = (function () {
     let tip = 'Drag from a pin to its partner.';
     if (puzzle.layers === 2) tip = level === 6 && !duel && !daily ? 'Drag across the other wire. Yours tunnels under it.' : 'Drag across a wire to tunnel under it.';
     if (puzzle.layers === 2 && active >= 0 && !replay) tip = 'Hold still to dive down or come back up.';
+    if (view3d && !reviewing && !replay && active < 0 && puzzle.layers === 2) tip = selected >= 0 && !WW.isConnected(st, selected) ? 'Use the arrows to move the wire.' : 'Tap a pin, then use the arrows.';
     if (view3d && rotateMode) tip = 'Drag to spin the chip.';
     if (demo) tip = level === 1 ? 'Watch the hand, then drag from a pin to its partner.' : 'Watch the hand: drag across the other wire.';
     if (puzzle.layers === 2) {   // the layer panel mirrors where the wire is, including automatic tunnels
