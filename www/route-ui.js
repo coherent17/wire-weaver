@@ -4,7 +4,7 @@ const RouteUI = (function () {
   const COLORS = ['#ff6b8b', '#5eead4', '#fbbf24', '#818cf8', '#fb923c', '#c084fc', '#4ade80', '#e2e8f0', '#38bdf8', '#a3e635'];
   let A, $, cv, ctx, stage, puzzle, st, active = -1, selected = -1, cell = 0, N = 0, level = 1, daily = false;
   let solvedShown = false, raf = 0, running = false, ripples = [], wasLinked = [], nextLayer = 0, tint = 0, blockedFlash = null, replay = null, lastWin = null, last = 0, duel = null, demo = null;
-  let view3d = false, rotateMode = false, lastPt = null, prefer3d = false, lock = [];   // lock[id]: wire held on the bottom layer because the player chose Bottom
+  let view3d = false, rotateMode = false, lastPt = null, prefer3d = false, lock = [], holdT = 0, holdPt = null, holdDone = false;   // lock[id]: wire held on the bottom layer because the player chose Bottom
   let eco = false, ecoDone = false, ecoFlash = null, shake = 0, power = null, bursts = [], lastAction = 0, lastCutSay = 0, said = {}, sayT = 0, startT = 0;
   const pick = a => a[Math.floor(Math.random() * a.length)];
   // Short plain messages in the coaching line. No characters: only things the player actually needs to know.
@@ -202,6 +202,7 @@ const RouteUI = (function () {
       ctx.strokeStyle = r.c; ctx.globalAlpha = (1 - p) * 0.9; ctx.lineWidth = cell * 0.07 * (1 - p) + 1;
       ctx.beginPath(); ctx.arc(r.x, r.y, cell * (0.3 + 0.9 * p), 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
     });
+    drawHold(t, nd => ctr(cellOf(nd)), cell);
     drawDemo(t, c => ctr(c), cell);
     if (shake > 0) ctx.restore();
   }
@@ -354,6 +355,7 @@ const RouteUI = (function () {
     ripples = ripples.filter(r => t - r.t0 < 0.75);
     ripples.forEach(r => { const q = P.nodeXY(r.cell), p = (t - r.t0) / 0.75; ctx.strokeStyle = r.c; ctx.globalAlpha = (1 - p) * 0.9; ctx.lineWidth = base * 0.07 * (1 - p) + 1;
       ctx.beginPath(); ctx.arc(q[0], q[1], base * q[2] * (0.3 + 0.9 * p), 0, 7); ctx.stroke(); ctx.globalAlpha = 1; });
+    drawHold(t, nd => P.nodeXY(nd), base);
     drawDemo(t, c => P.nodeXY(c), base);
     // board names on small pills, drawn last so wires never hide them
     ctx.font = `800 ${base * 0.28}px ui-rounded, system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -403,6 +405,7 @@ const RouteUI = (function () {
     $('r-sub').textContent = replay ? (replay.label ? replay.label + '\u2019s routing' : 'The machine\u2019s routing') : duel ? 'Duel vs ' + duel.name + ' \u00b7 ' + duel.cost : view3d ? (rotateMode ? '3D \u00b7 rotating' : '3D routing') : two ? (daily ? 'Daily \u00b7 ' : '') + (layerNow() === 0 ? 'Top layer' : 'Bottom layer') : daily ? 'Daily' : '';
     let tip = 'Drag from a pin to its partner.';
     if (puzzle.layers === 2) tip = level === 6 && !duel && !daily ? 'Drag across the other wire. Yours tunnels under it.' : 'Drag across a wire to tunnel under it.';
+    if (puzzle.layers === 2 && active >= 0 && !replay) tip = 'Hold still to dive down or come back up.';
     if (view3d && rotateMode) tip = 'Drag to spin the chip.';
     if (demo) tip = level === 1 ? 'Watch the hand, then drag from a pin to its partner.' : 'Watch the hand: drag across the other wire.';
     if (puzzle.layers === 2) {   // the layer panel mirrors where the wire is, including automatic tunnels
@@ -493,6 +496,19 @@ const RouteUI = (function () {
     }
   }
 
+  // One-finger layer change: hold still on the wire's tip and it dives (or comes back up). A ring fills to show it is coming.
+  const HOLD_SHOW = 180, HOLD_FIRE = 600;
+  function drawHold(t, xy, unit) {
+    if (active < 0 || replay || power || solvedShown || puzzle.layers < 2 || !holdT || holdDone) return;
+    const p = st.paths[active]; if (!p.length || WW.isConnected(st, active)) return;
+    const age = performance.now() - holdT;
+    if (age >= HOLD_FIRE) { holdDone = true; chooseLayer(1 - layerNow()); return; }
+    if (age < HOLD_SHOW) return;
+    const q = xy(p[p.length - 1]), k = (age - HOLD_SHOW) / (HOLD_FIRE - HOLD_SHOW), r = unit * 0.5 * (q[2] || 1);
+    ctx.strokeStyle = layerNow() === 0 ? '#a78bfa' : '#5eead4'; ctx.lineWidth = unit * 0.1; ctx.lineCap = 'round'; ctx.globalAlpha = 0.95;
+    ctx.beginPath(); ctx.arc(q[0], q[1], r, -Math.PI / 2, -Math.PI / 2 + k * 6.283); ctx.stroke(); ctx.globalAlpha = 1;
+  }
+
   // ---- input ----
   // Everything below works in canvas pixels, for both the flat and the 3D view.
   function fingerCanvas(ev) { const q = cv.getBoundingClientRect(), k = cv.width / q.width; return [(ev.clientX - q.left) * k, (ev.clientY - q.top) * k]; }
@@ -520,7 +536,7 @@ const RouteUI = (function () {
     if (view3d && rotateMode) { cv.setPointerCapture(e.pointerId); cam.drag = { x: e.clientX, y: e.clientY, t: performance.now() }; cam.vyaw = 0; cam.touched = performance.now(); return; }
     if (replay || solvedShown) return;
     cv.setPointerCapture(e.pointerId);
-    lastPt = fingerCanvas(e);
+    lastPt = fingerCanvas(e); holdPt = lastPt; holdT = performance.now(); holdDone = false;
     const c = touchCell(e); if (c < 0) return;
     active = WW.begin(st, c);          // a pin, or any wire passing through this cell on either layer
     if (active >= 0) {
@@ -569,6 +585,7 @@ const RouteUI = (function () {
     const lensBefore = st.paths.map(p => p.length), viasBefore = WW.viaCount(st); lastAction = performance.now();
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : null;   // the browser may batch several finger samples into one event
     for (const ev of (evs && evs.length ? evs : [e])) { const [x, y] = fingerCanvas(ev); followFinger(x, y); }
+    if (lastPt && holdPt && Math.hypot(lastPt[0] - holdPt[0], lastPt[1] - holdPt[1]) > cell * 0.45) { holdPt = lastPt; holdT = performance.now(); holdDone = false; }   // moved: restart the hold timer
     afterStep(lensBefore, viasBefore);
   }
 
@@ -600,7 +617,7 @@ const RouteUI = (function () {
   }
   function up() {
     if (view3d && rotateMode) { cam.drag = null; cam.touched = performance.now(); return; }
-    active = -1; lastPt = null; hud();
+    active = -1; lastPt = null; holdT = 0; hud();
   }
 
   const linkable = () => puzzle.pairs && !(level > 100 && !daily);   // pack levels and the daily can be challenged

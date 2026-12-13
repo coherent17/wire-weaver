@@ -48,6 +48,8 @@ Serverless async multiplayer: `#duel=1~<packVersion>~<L36|D20261213>~<name>~<pat
 ### Layer UI (`route-ui.js`)
 The Top/Bottom panel mirrors the tip layer of the selected wire (`layerNow()`), including automatic tunnels; `lock[id]` holds a wire on the bottom layer after the player picks Bottom. Routing works identically in 2D and in the 3D view (3D picks the cell under the finger by unprojecting onto the top plane; `proj()` is the shared projection). Replays (machine route, a rival's route) reuse the same draw path via `replaySrc()`.
 
+One-finger layer change: holding the finger still (< 0.45 cell of movement) on the wire's tip for 600 ms toggles Top/Bottom via `chooseLayer` (`drawHold` runs the timer in the draw loop and shows a filling ring). The panel buttons still work for a second thumb.
+
 Touch input (`followFinger` in `route-ui.js`) follows the **path the finger actually travelled** (sampled every quarter cell, coalesced events included), one cell at a time, with a leash (the wire only grows toward samples within ~2.3 cells of its tip, at most 3 cells per sample). Do not reintroduce "walk toward the finger's cell by our own route": it auto-completes whole lines on a fast swipe and turns diagonals into L-shapes. 3D is a per-visit peek (`prefer3d`), never persisted; 2D is the default because tilted cells are only ~14-27 px apart on a phone.
 
 ### Feature switch
