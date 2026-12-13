@@ -4,7 +4,7 @@ const RouteUI = (function () {
   const COLORS = ['#ff6b8b', '#5eead4', '#fbbf24', '#818cf8', '#fb923c', '#c084fc', '#4ade80', '#e2e8f0', '#38bdf8', '#a3e635'];
   let A, $, cv, ctx, stage, puzzle, st, active = -1, selected = -1, cell = 0, N = 0, level = 1, daily = false;
   let solvedShown = false, raf = 0, running = false, ripples = [], wasLinked = [], nextLayer = 0, tint = 0, blockedFlash = null, replay = null, lastWin = null, last = 0, duel = null, demo = null;
-  let view3d = false, rotateMode = false, lastPt = null, prefer3d = false, lock = [], holdT = 0, holdPt = null, holdDone = false;   // lock[id]: wire held on the bottom layer because the player chose Bottom
+  let view3d = false, rotateMode = false, lastPt = null, prefer3d = false, lock = [], holdT = 0, holdPt = null, holdDone = false, useOff = false, rawDown = null, rawNow = null, curPt = null;   // lock[id]: wire held on the bottom layer because the player chose Bottom
   let eco = false, ecoDone = false, ecoFlash = null, shake = 0, power = null, bursts = [], lastAction = 0, lastCutSay = 0, said = {}, sayT = 0, startT = 0;
   const pick = a => a[Math.floor(Math.random() * a.length)];
   // Short plain messages in the coaching line. No characters: only things the player actually needs to know.
@@ -202,7 +202,7 @@ const RouteUI = (function () {
       ctx.strokeStyle = r.c; ctx.globalAlpha = (1 - p) * 0.9; ctx.lineWidth = cell * 0.07 * (1 - p) + 1;
       ctx.beginPath(); ctx.arc(r.x, r.y, cell * (0.3 + 0.9 * p), 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
     });
-    drawHold(t, nd => ctr(cellOf(nd)), cell);
+    drawHold(t, nd => ctr(cellOf(nd)), cell); drawCursor(t, cell);
     drawDemo(t, c => ctr(c), cell);
     if (shake > 0) ctx.restore();
   }
@@ -355,7 +355,7 @@ const RouteUI = (function () {
     ripples = ripples.filter(r => t - r.t0 < 0.75);
     ripples.forEach(r => { const q = P.nodeXY(r.cell), p = (t - r.t0) / 0.75; ctx.strokeStyle = r.c; ctx.globalAlpha = (1 - p) * 0.9; ctx.lineWidth = base * 0.07 * (1 - p) + 1;
       ctx.beginPath(); ctx.arc(q[0], q[1], base * q[2] * (0.3 + 0.9 * p), 0, 7); ctx.stroke(); ctx.globalAlpha = 1; });
-    drawHold(t, nd => P.nodeXY(nd), base);
+    drawHold(t, nd => P.nodeXY(nd), base); drawCursor(t, base);
     drawDemo(t, c => P.nodeXY(c), base);
     // board names on small pills, drawn last so wires never hide them
     ctx.font = `800 ${base * 0.28}px ui-rounded, system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -536,7 +536,7 @@ const RouteUI = (function () {
     if (view3d && rotateMode) { cv.setPointerCapture(e.pointerId); cam.drag = { x: e.clientX, y: e.clientY, t: performance.now() }; cam.vyaw = 0; cam.touched = performance.now(); return; }
     if (replay || solvedShown) return;
     cv.setPointerCapture(e.pointerId);
-    lastPt = fingerCanvas(e); holdPt = lastPt; holdT = performance.now(); holdDone = false;
+    lastPt = fingerCanvas(e); rawDown = rawNow = lastPt; curPt = null; useOff = e.pointerType === 'touch' || e.pointerType === 'pen'; holdPt = lastPt; holdT = performance.now(); holdDone = false;
     const c = touchCell(e); if (c < 0) return;
     active = WW.begin(st, c);          // a pin, or any wire passing through this cell on either layer
     if (active >= 0) {
@@ -584,7 +584,7 @@ const RouteUI = (function () {
     if (active < 0) return;
     const lensBefore = st.paths.map(p => p.length), viasBefore = WW.viaCount(st); lastAction = performance.now();
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : null;   // the browser may batch several finger samples into one event
-    for (const ev of (evs && evs.length ? evs : [e])) { const [x, y] = fingerCanvas(ev); followFinger(x, y); }
+    for (const ev of (evs && evs.length ? evs : [e])) { const [x, y] = leadPoint(fingerCanvas(ev)); followFinger(x, y); }
     if (lastPt && holdPt && Math.hypot(lastPt[0] - holdPt[0], lastPt[1] - holdPt[1]) > cell * 0.45) { holdPt = lastPt; holdT = performance.now(); holdDone = false; }   // moved: restart the hold timer
     afterStep(lensBefore, viasBefore);
   }
@@ -615,9 +615,25 @@ const RouteUI = (function () {
       // anything farther than a diagonal means the finger raced ahead of the wire: ignore it, the wire catches up
     }
   }
+  // A thumb hides what it touches, so on a touchscreen the wire is steered by a point held ~1 cell ABOVE the fingertip.
+  // The lead eases in over the first cell of travel, so pressing a pin still grabs the pin you touched.
+  function leadPoint(raw) {
+    rawNow = raw; if (!useOff || !rawDown) { curPt = null; return raw; }
+    const k = cv.width / cv.getBoundingClientRect().width, off = Math.max(cell * 1.0, 48 * k);
+    const f = Math.min(1, Math.hypot(raw[0] - rawDown[0], raw[1] - rawDown[1]) / (cell * 1.2));
+    return (curPt = [raw[0], raw[1] - off * f]);
+  }
+  function drawCursor(t, unit) {
+    if (!useOff || !curPt || active < 0 || replay || power || solvedShown) return;
+    ctx.save(); ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = unit * 0.06; ctx.setLineDash([unit * 0.1, unit * 0.14]);
+    ctx.beginPath(); ctx.moveTo(rawNow[0], rawNow[1] - unit * 0.3); ctx.lineTo(curPt[0], curPt[1]); ctx.stroke(); ctx.setLineDash([]);
+    ctx.strokeStyle = COLORS[active % COLORS.length]; ctx.lineWidth = unit * 0.07; ctx.fillStyle = 'rgba(255,255,255,.18)';
+    ctx.beginPath(); ctx.arc(curPt[0], curPt[1], unit * 0.34, 0, 7); ctx.fill(); ctx.stroke(); ctx.restore();
+  }
   function up() {
     if (view3d && rotateMode) { cam.drag = null; cam.touched = performance.now(); return; }
-    active = -1; lastPt = null; holdT = 0; hud();
+    active = -1; lastPt = null; holdT = 0; curPt = null; hud();
   }
 
   const linkable = () => puzzle.pairs && !(level > 100 && !daily);   // pack levels and the daily can be challenged
