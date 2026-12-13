@@ -51,6 +51,8 @@ const App = (function () {
     $('w-next').textContent = o.nextLabel || 'Next';
     $('w-retry').onclick = () => { closeModal('win'); o.retry(); };
     $('w-next').onclick = () => { closeModal('win'); o.next(); if (o.feel) setTimeout(() => askFeel(o.feel), 600); };   // ask after the next screen is up
+    $('w-review').style.display = o.review ? '' : 'none';
+    $('w-review').onclick = () => { closeModal('win'); o.review(); };
     $('w-extra').style.display = o.extra ? '' : 'none';
     $('w-share').style.display = o.share || o.makeShare ? '' : 'none';
     $('w-extra').textContent = o.extra ? o.extra.label : '';

@@ -3,7 +3,7 @@
 const RouteUI = (function () {
   const COLORS = ['#ff6b8b', '#5eead4', '#fbbf24', '#818cf8', '#fb923c', '#c084fc', '#4ade80', '#e2e8f0', '#38bdf8', '#a3e635'];
   let A, $, cv, ctx, stage, puzzle, st, active = -1, selected = -1, cell = 0, N = 0, level = 1, daily = false;
-  let solvedShown = false, raf = 0, running = false, ripples = [], wasLinked = [], nextLayer = 0, tint = 0, blockedFlash = null, replay = null, lastWin = null, last = 0, duel = null, demo = null;
+  let solvedShown = false, raf = 0, running = false, ripples = [], wasLinked = [], nextLayer = 0, tint = 0, blockedFlash = null, replay = null, lastWin = null, last = 0, duel = null, demo = null, reviewing = false;
   let view3d = false, rotateMode = false, lastPt = null, prefer3d = false, lock = [], holdT = 0, holdPt = null, holdDone = false, useOff = false, rawNow = null;   // lock[id]: wire held on the bottom layer because the player chose Bottom
   let eco = false, ecoDone = false, ecoFlash = null, shake = 0, power = null, bursts = [], lastAction = 0, lastCutSay = 0, said = {}, sayT = 0, startT = 0;
   const pick = a => a[Math.floor(Math.random() * a.length)];
@@ -25,6 +25,8 @@ const RouteUI = (function () {
     [$('r-up'), $('r-down')].forEach(b => b.addEventListener('pointerdown', e => { e.preventDefault(); chooseLayer(+b.dataset.l); }));
     window.addEventListener('keydown', e => { if (running && e.code === 'Space') { e.preventDefault(); chooseLayer(1 - layerNow()); } });
     $('r-3d').addEventListener('pointerdown', e => { e.preventDefault(); set3D(!view3d, true); FX.tick(); });
+    $('r-result').addEventListener('pointerdown', e => { e.preventDefault(); if (lastWin) A.win(Object.assign({}, lastWin, { quiet: true, delay: 80 })); });
+    $('r-nextrev').addEventListener('pointerdown', e => { e.preventDefault(); if (lastWin && lastWin.next) lastWin.next(); });
     $('r-rotate').addEventListener('pointerdown', e => { e.preventDefault(); rotateMode = !rotateMode; cam.touched = performance.now(); syncButtons(); hud(); FX.tick(); });
     $('r-chip').onclick = () => A.picker({ title: 'Route levels', unlocked: A.save.level, best: A.save.best, current: level, onPick: load });
     if (window.ResizeObserver) new ResizeObserver(() => layout()).observe(stage);
@@ -50,7 +52,7 @@ const RouteUI = (function () {
   }
   function reset() {
     st = WW.newState(puzzle); N = puzzle.size * puzzle.size;
-    active = -1; selected = -1; solvedShown = false; ripples = []; replay = null; lastWin = null; nextLayer = 0; tint = 0; blockedFlash = null; lock = puzzle.pairs.map(() => false);
+    active = -1; selected = -1; solvedShown = false; reviewing = false; ripples = []; replay = null; lastWin = null; nextLayer = 0; tint = 0; blockedFlash = null; lock = puzzle.pairs.map(() => false);
     // layered boards open in 3D (you route directly on the stacked layers); big boards default to flat 2D
     view3d = puzzle.layers === 2 && (prefer3d || (A.save.viewV === 2 && A.save.view === '3d')); rotateMode = false;   // 3D is opt-in: tilted cells are only 14-27 px apart on a phone
     cam.yaw = -0.6; cam.tilt = 0.95; cam.vyaw = 0; cam.drag = null;
@@ -237,7 +239,9 @@ const RouteUI = (function () {
   function syncButtons() {
     const two = puzzle.layers === 2;
     $('r-3d').style.display = two ? '' : 'none'; $('r-3d').textContent = view3d ? '2D' : '3D';
-    $('r-elev').style.display = two ? '' : 'none';
+    $('r-elev').style.display = two || reviewing ? '' : 'none';
+    $('r-up').style.display = $('r-down').style.display = reviewing ? 'none' : '';
+    $('r-result').style.display = $('r-nextrev').style.display = reviewing ? '' : 'none';
     $('r-rotate').style.display = two && view3d ? '' : 'none';
     $('r-rotate').classList.toggle('on', rotateMode); $('r-rotate').textContent = rotateMode ? 'Draw' : 'Rotate';
   }
@@ -416,6 +420,7 @@ const RouteUI = (function () {
       $('r-down').querySelector('small').textContent = held ? 'held down' : ln === 1 ? 'wire is here' : 'tap to go down';
       $('r-elev').style.visibility = replay ? 'hidden' : '';
     }
+    if (reviewing) tip = puzzle.layers === 2 ? (view3d ? 'Reviewing your wiring. Tap Rotate to look around.' : 'Reviewing your wiring. Tap 3D to see both layers.') : 'Reviewing your wiring.';
     if (performance.now() >= noticeUntil) $('r-tip').textContent = tip;
   }
   function flashTip(msg, ms) { $('r-tip').textContent = msg; noticeUntil = performance.now() + (ms || 2600); clearTimeout(sayT); sayT = setTimeout(() => { if (running) hud(); }, (ms || 2600) + 20); }
@@ -659,7 +664,7 @@ const RouteUI = (function () {
     const star = '\u2605'.repeat(s) + '\u2606'.repeat(3 - s);
     const mySolution = st.paths.map(p => p.slice());
     const link = () => Duel.make(token, mySolution, A.save.name);
-    const common = { stars: s, feel: !duel && !daily && (level === 3 || level === 6) ? level : 0, delay: 1500 + puzzle.pairs.length * 120, retryLabel: 'Retry', retry: reset };
+    const common = { stars: s, feel: !duel && !daily && (level === 3 || level === 6) ? level : 0, delay: 1500 + puzzle.pairs.length * 120, retryLabel: 'Retry', retry: reset, review: () => { reviewing = true; syncButtons(); hud(); } };
     if (duel) {
       const mine = cost, theirs = duel.cost, res = mine < theirs ? 'win' : mine > theirs ? 'lose' : 'tie';
       lastWin = Object.assign({}, common, {

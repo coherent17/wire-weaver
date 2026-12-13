@@ -52,6 +52,8 @@ One-finger layer change: holding the finger still (< 0.45 cell of movement) on t
 
 Thumb occlusion: steering is strictly 1:1 with the finger (an offset/leading cursor was tried and rejected: it made the next step unpredictable). For touch/pen pointers only, `drawLoupe` (2D only; in 3D it hid the board) draws a small magnifier parked in the board corner farthest from the thumb, by copying the canvas onto itself. Test with CDP `Input.dispatchTouchEvent`, not `page.mouse` (mouse pointers get no loupe).
 
+Review mode: the win dialog's Review button (`o.review`) closes it and sets `reviewing`; the board stays locked, the elevator panel swaps Top/Bottom for Result (reopens the dialog) and Next, and 3D/Rotate still work.
+
 Touch input (`followFinger` in `route-ui.js`) follows the **path the finger actually travelled** (sampled every quarter cell, coalesced events included), one cell at a time, with a leash (the wire only grows toward samples within ~2.3 cells of its tip, at most 3 cells per sample). Do not reintroduce "walk toward the finger's cell by our own route": it auto-completes whole lines on a fast swipe and turns diagonals into L-shapes. 3D is a per-visit peek (`prefer3d`), never persisted; 2D is the default because tilted cells are only ~14-27 px apart on a phone.
 
 ### Feature switch
