@@ -34,3 +34,10 @@ Bump `CACHE` in `www/sw.js` on each release so installed copies update.
 
 ## License
 See LICENSE.
+
+
+## Race, Hint, Rush
+- **Race the machine** (button under the stats): the machine draws its own wires as dashed ghosts while you play (Relaxed / Fair / Fast). Finish first to win the race.
+- **Hint**: shows the machine's route for one wire. Costs a hint; that level then earns 2 stars at most.
+- **Rush**: five small boards in a row, scored on tidy wiring plus speed.
+- Going live on Google Play with ads: see [docs/STORE.md](docs/STORE.md).

@@ -9,7 +9,7 @@ const App = (function () {
   if (routeOnly) {
     $('app').classList.add('route-only');
     document.querySelector('.brand p').textContent = 'Route the wires. Beat the machine.';
-    document.querySelector('#about .help').innerHTML = "<b>Drag</b> from a pin to its matching partner. Wires can't touch, but if you drag straight across another wire it <b>tunnels underneath</b> automatically (a tunnel costs 4, so cross sparingly).<br><br>A <b>machine</b> sets the target: use no more wire than it does for 3 stars, and beat it if you can. On layered levels the <b>Top / Bottom</b> panel shows which layer your wire is on and lets you go up or down yourself (tap it, even with a second thumb while dragging). Tap <b>3D</b> to see both layers and <b>Rotate</b> to spin the chip.";
+    document.querySelector('#about .help').innerHTML = "<b>Drag</b> from a pin to its matching partner. Wires can't touch, but if you drag straight across another wire it <b>tunnels underneath</b> automatically (a tunnel costs 4, so cross sparingly).<br><br>A <b>machine</b> sets the target: use no more wire than it does for 3 stars, and beat it if you can. On layered levels the <b>Top / Bottom</b> panel shows which layer your wire is on and lets you go up or down yourself (tap it, even with a second thumb while dragging). Hold your finger still on the wire's tip to dive or come back up. Tap <b>3D</b> to see both layers and <b>Rotate</b> to spin the chip (3D also has arrow buttons).<br><br><b>Race</b> makes the machine draw its own wires while you play: finish before it does. <b>Hint</b> shows the machine's route for one wire (that level then earns 2 stars at most). <b>Rush</b> is five small boards in a row: points for tidy wiring plus a speed bonus.";
   }
 
   // ---- saved progress (localStorage; older single-game saves are upgraded in place) ----
@@ -134,6 +134,7 @@ const App = (function () {
     $('splitMeta').textContent = `Level ${save.split.level} · ${sum(save.split.best)} ★`;
     $('placeMeta').textContent = `Level ${save.place.level} · ${sum(save.place.best)} ★`;
     const key = WW.dailySeed(), dr = save.daily[key], ds = save.dailySplit[key], dp = save.dailyPlace[key];
+    $('rushSt').textContent = save.rushBest ? 'Best ' + save.rushBest : 'Play ›';
     $('dailyRouteSt').textContent = dr ? starText(dr, 3) : 'Play ›';
     $('dailySplitSt').textContent = ds ? starText(ds, 3) : 'Play ›';
     $('dailyPlaceSt').textContent = dp ? starText(dp, 3) : 'Play ›';
@@ -164,6 +165,7 @@ const App = (function () {
   $('feedbackBtn').onclick = showFeedback; $('feedbackClose').onclick = () => closeModal('feedback');
   $('feedbackSend').onclick = async () => { const r = await Stats.send(Stats.report()); $('feedbackSend').textContent = r === 'copied' ? 'Copied! Paste it to me' : r === 'shared' ? 'Thanks!' : 'Send report'; setTimeout(() => ($('feedbackSend').textContent = 'Send report'), 3000); };
   $('feedback').addEventListener('click', e => { if (e.target === $('feedback')) closeModal('feedback'); });
+  $('goRush').onclick = () => { FX.unlock(); show('route', { rush: true }); };
   $('goRoute').onclick = () => { FX.unlock(); show('route', {}); };
   $('goSplit').onclick = () => { FX.unlock(); show('split', {}); };
   $('dailyRoute').onclick = () => { FX.unlock(); show('route', { daily: true }); };
@@ -193,6 +195,8 @@ const App = (function () {
   }
   showIncoming(Duel.fromLocation());
   window.addEventListener('hashchange', () => showIncoming(Duel.fromLocation()));
+
+  if (window.Ads) Ads.init();   // native app only; a no-op on the web
 
   // Works offline and installs to the home screen.
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -96,6 +96,7 @@
       <button class="glass daily" id="dailyPlace"><small>Daily</small><b>Place</b><span class="st" id="dailyPlaceSt"></span></button>
       <button class="glass daily" id="dailyRoute"><small>Daily</small><b>Route</b><span class="st" id="dailyRouteSt"></span></button>
     </div>
+    <button class="glass rushbtn" id="goRush"><div><small>Quick play</small><b>Rush</b><span>5 small boards. Be fast and tidy.</span></div><em id="rushSt">Play ›</em></button>
     <div class="foot"><button id="soundBtn">Sound on</button><button id="aboutBtn">About</button></div>
   </section>
 
@@ -110,8 +111,12 @@
     </div>
     <div class="hud">
       <div class="glass stat"><b id="r-len">0</b><small>Wire used</small></div>
-      <div class="glass stat"><b id="r-par">0</b><small>Machine’s best</small></div>
+      <div class="glass stat"><b id="r-par">0</b><small>Machine best</small></div>
       <div class="glass stat"><b id="r-conn">0/0</b><small>Linked</small><div class="dots" id="r-dots"></div></div>
+    </div>
+    <div class="tools" id="r-tools">
+      <button class="toolbtn race" id="r-race"><i id="r-race-f"></i><span id="r-race-t">Race the machine</span></button>
+      <button class="toolbtn" id="r-hint" aria-label="Hint">Hint <b id="r-hint-n">3</b></button>
     </div>
     <div class="stage" id="r-stage"><canvas id="r-board"></canvas></div>
     <div class="coach" id="r-boss">
@@ -203,6 +208,7 @@
   <b>Route:</b> drag from a pin to its partner. Wires can't touch, but dragging straight across another wire <b>tunnels underneath</b> automatically (a tunnel costs 4). Tap <b>3D</b> to see both layers, <b>Rotate</b> to spin the chip.<br><br>
   Each mode has a <b>machine</b> opponent that sets par: match it for 3 stars, beat it if you can. These are real chip-design problems: <b>partitioning, placement, routing</b>.</p>
   <div class="row"><button class="btn" id="feedbackBtn">Send playtest report</button><button class="btn primary" id="aboutClose">Got it</button></div>
+  <p class="help" style="text-align:center;margin-top:10px"><a href="privacy.html" target="_blank" rel="noopener" style="color:#5eead4">Privacy policy</a></p>
 </div></div>
 
 <div class="modal" id="feedback"><div class="card">
@@ -255,6 +261,8 @@
 <script src="partition.js"></script>
 <script src="place.js"></script>
 <script src="fx.js"></script>
+<script src="ads-config.js"></script>
+<script src="ads.js"></script>
 <script src="route-ui.js"></script>
 <script src="split-ui.js"></script>
 <script src="place-ui.js"></script>

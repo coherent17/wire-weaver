@@ -10,6 +10,15 @@ const RouteUI = (function () {
   // Short plain messages in the coaching line. No characters: only things the player actually needs to know.
   let noticeUntil = 0;   // a notice stays up for its full time even if the screen refreshes
   const say = (text, ms) => flashTip(text, ms);
+  // ---- race + hints ----
+  let rush = null;
+  let raceT0 = 0, raceLost = false, hinted = false, hintShow = null, raceText = '';
+  const RACE = [null, { name: 'Relaxed', a: 12, b: 1.4 }, { name: 'Fair', a: 8, b: 0.9 }, { name: 'Fast', a: 5, b: 0.55 }];
+  const raceMode = () => (duel || replay || rush ? 0 : (A.save.race | 0));
+  const raceBudget = () => { const r = RACE[raceMode()]; return r ? r.a + puzzle.par * r.b : 0; };   // seconds the machine takes to draw its whole routing
+  const raceP = () => (raceT0 ? Math.min(1.5, (performance.now() - raceT0) / 1000 / raceBudget()) : 0);
+  const hintsLeft = () => (A.save.hints == null ? 3 : A.save.hints);
+  const startRace = () => { if (raceMode() && !raceT0 && !solvedShown) { raceT0 = performance.now(); raceLost = false; } };
   const cam = { yaw: -0.6, tilt: 1.0, vyaw: 0, drag: null, touched: 0 };
 
   function init(app) {
@@ -20,6 +29,8 @@ const RouteUI = (function () {
     cv.addEventListener('pointerup', up);
     cv.addEventListener('pointercancel', up);
     $('r-reset').onclick = () => reset();
+    $('r-race').onclick = () => { if (duel || replay) return; A.save.race = ((A.save.race | 0) + 1) % 4; A.persist(); FX.tick(); reset(); };
+    $('r-hint').onclick = () => useHint();
     // pointerdown (not click) so a second thumb can press it while the first finger is still dragging
     // the layer panel (pointerdown, so a second thumb can use it while the first finger is still dragging)
     [$('r-up'), $('r-down')].forEach(b => b.addEventListener('pointerdown', e => { e.preventDefault(); chooseLayer(+b.dataset.l); }));
@@ -39,17 +50,43 @@ const RouteUI = (function () {
   }
 
   function open(o) {
-    duel = o.duel || null;
+    duel = o.duel || null; rush = null;
     daily = duel ? duel.token[0] === 'D' : !!o.daily;
     level = Math.min(Math.max(1, A.save.level | 0), 9999);
-    $('r-chip').style.display = daily || duel ? 'none' : '';
+    const today = String(WW.dailySeed()); if (A.save.hintDay !== today) { A.save.hintDay = today; A.save.hints = Math.max(hintsLeft(), 2); A.persist(); }   // free hints top up to 2 every day
+    $('r-chip').style.display = daily || duel || o.rush ? 'none' : '';
     $('r-sub').textContent = daily ? 'Daily' : '';
     if (duel) { level = daily ? 0 : +duel.token.slice(1); puzzle = duel.puzzle; reset(); if (o.watch) replay = { shown: 0, paths: duel.paths, label: duel.name }; }
-    else if (daily) { puzzle = WW.dailyLevel(); reset(); } else load(level);
+    else if (daily) { puzzle = WW.dailyLevel(); reset(); } else if (o.rush) startRush(); else load(level);
     running = true; last = 0; cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
   }
-  function close() { running = false; cancelAnimationFrame(raf); replay = null; if (duel) { duel = null; Duel.clear(); } $('win').classList.remove('show'); A.stats && A.stats.leave('route'); }
+  function close() { rush = null; running = false; cancelAnimationFrame(raf); replay = null; if (duel) { duel = null; Duel.clear(); } $('win').classList.remove('show'); A.stats && A.stats.leave('route'); }
 
+  // ---- Rush: five small boards back to back; points for tidy wiring plus a speed bonus ----
+  function startRush() {
+    const pool = []; for (let l = 1; l <= 40; l++) if (WW.levelFor(l).size <= 5) pool.push(l);
+    const levels = []; while (levels.length < 5 && pool.length) levels.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+    levels.sort((a, b) => a - b);
+    rush = { levels, i: 0, total: 0, t0: performance.now(), t1: performance.now() };
+    loadRush();
+  }
+  function loadRush() { level = rush.levels[rush.i]; puzzle = WW.levelFor(level); reset(); rush.t1 = performance.now(); say(`Board ${rush.i + 1} of ${rush.levels.length}. Go!`, 1500); }
+  function rushWin() {
+    const tok = rush, cost = WW.cost(st), secs = (performance.now() - rush.t1) / 1000;
+    const pts = Math.round(100 * Math.min(1.2, puzzle.par / cost)) + Math.max(0, Math.round(40 - secs * 2));
+    rush.total += pts; power = { t0: performance.now() / 1000 }; FX.note(2 + rush.i);
+    say(`+${pts} points  (${cost} wire, machine ${puzzle.par}, ${secs.toFixed(0)}s)`, 1500);
+    rush.i++; hud();
+    if (rush.i >= rush.levels.length) setTimeout(() => { if (rush === tok) rushEnd(); }, 1300);
+    else setTimeout(() => { if (rush === tok) loadRush(); }, 1400);
+  }
+  function rushEnd() {
+    const total = rush.total, secs = Math.round((performance.now() - rush.t0) / 1000), prev = A.save.rushBest | 0, newBest = total > prev, stars = total >= 520 ? 3 : total >= 400 ? 2 : 1;
+    if (newBest) A.save.rushBest = total; A.persist();
+    const text = `Wire Weaver Rush: ${total} points in ${secs}s ${'\u2605'.repeat(stars)}\nCan you beat it?\n${location.href.split('#')[0]}`;
+    A.win({ title: newBest && prev ? 'New best!' : 'Rush complete!', stars, msg: `${total} points in ${secs} seconds.` + (prev && !newBest ? ` Your best is ${prev}.` : ''), delay: 300,
+      retryLabel: 'Home', retry: () => A.show('home'), nextLabel: 'Rush again', next: () => A.show('route', { rush: true }), share: text, shareLabel: 'Share score' });
+  }
   function load(l) {
     level = Math.max(1, Math.min(l, A.save.level));
     puzzle = WW.levelFor(level);
@@ -62,8 +99,9 @@ const RouteUI = (function () {
     view3d = puzzle.layers === 2 && (prefer3d || (A.save.viewV === 2 && A.save.view === '3d')); rotateMode = false;   // 3D is opt-in: tilted cells are only 14-27 px apart on a phone
     cam.yaw = -0.6; cam.tilt = 0.95; cam.vyaw = 0; cam.drag = null;
     wasLinked = puzzle.pairs.map(() => false);
+    raceT0 = 0; raceLost = false; hinted = false; hintShow = null;
     ecoDone = false; ecoFlash = null; shake = 0; power = null; bursts = []; said = {}; lastAction = performance.now(); lastCutSay = 0;
-    eco = !duel && (daily || level >= 8) && WW.rng((puzzle.seed | 0) + 99)() < 0.75;   // never in a duel: both players must face the same board   // some levels get a surprise change request mid-way
+    eco = !duel && !rush && (daily || level >= 8) && WW.rng((puzzle.seed | 0) + 99)() < 0.75;   // never in a duel: both players must face the same board   // some levels get a surprise change request mid-way
     ecoFlash = null; if (eco) placeBlock();   // the extra block is on the board from the start, never dropped in mid-run
     clearTimeout(startT);
     startT = setTimeout(() => {
@@ -211,6 +249,7 @@ const RouteUI = (function () {
       ctx.strokeStyle = r.c; ctx.globalAlpha = (1 - p) * 0.9; ctx.lineWidth = cell * 0.07 * (1 - p) + 1;
       ctx.beginPath(); ctx.arc(r.x, r.y, cell * (0.3 + 0.9 * p), 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
     });
+    drawGhost(nd => ctr(cellOf(nd)), cell);
     drawHold(t, nd => ctr(cellOf(nd)), cell);
     drawDemo(t, c => ctr(c), cell);
     if (shake > 0) ctx.restore();
@@ -257,6 +296,7 @@ const RouteUI = (function () {
   function stepArrow(dir) {
     if (!view3d || replay || solvedShown || reviewing) return;
     const id = active >= 0 ? active : selected;
+    startRace();
     if (id < 0 || !st.paths[id].length) { FX.nope(); flashTip('Tap a pin first, then use the arrows.', 2200); return; }
     const n = puzzle.size, P = proj(), p = st.paths[id], tc = cellOf(p[p.length - 1]), [wx, wy] = P.wc(tc), z = P.zOf(layerOf(p[p.length - 1])), s = 2 * P.HALF / n;
     const o = P.pr(wx, wy, z), vec = (dx, dy) => { const q = P.pr(wx + dx, wy + dy, z); return [q[0] - o[0], q[1] - o[1]]; };
@@ -388,6 +428,7 @@ const RouteUI = (function () {
     ripples = ripples.filter(r => t - r.t0 < 0.75);
     ripples.forEach(r => { const q = P.nodeXY(r.cell), p = (t - r.t0) / 0.75; ctx.strokeStyle = r.c; ctx.globalAlpha = (1 - p) * 0.9; ctx.lineWidth = base * 0.07 * (1 - p) + 1;
       ctx.beginPath(); ctx.arc(q[0], q[1], base * q[2] * (0.3 + 0.9 * p), 0, 7); ctx.stroke(); ctx.globalAlpha = 1; });
+    drawGhost(nd => P.nodeXY(nd), base);
     drawHold(t, nd => P.nodeXY(nd), base);
     drawDemo(t, c => P.nodeXY(c), base); drawLoupe();
     // board names on small pills, drawn last so wires never hide them
@@ -420,10 +461,56 @@ const RouteUI = (function () {
       replay.shown += dt * 26;
       if (replay.shown >= total + 26 * 1.3) { replay = null; hud(); if (lastWin) A.win(Object.assign({}, lastWin, { quiet: true })); }
     }
+    raceTick();
     draw(t); raf = requestAnimationFrame(loop);
   }
 
+  function raceTick() {
+    const m = raceMode(), btn = $('r-race');
+    $('r-tools').style.display = duel || rush ? 'none' : '';
+    let txt, w = 0;
+    if (!m) txt = 'Race the machine?  Tap to try';
+    else if (!raceT0) txt = `Race (${RACE[m].name}): starts when you touch the board`;
+    else {
+      const p = raceP(); w = Math.min(1, p) * 100;
+      if (!solvedShown && !raceLost && p >= 1) { raceLost = true; FX.nope(); say('The machine finished first. Keep going for your stars!', 3200); }
+      txt = solvedShown ? (raceLost ? 'The machine won this race' : 'You won the race!') : raceLost ? 'The machine finished first' : `Machine ${Math.round(w)}% done`;
+    }
+    if (txt !== raceText) { raceText = txt; $('r-race-t').textContent = txt; }
+    $('r-race-f').style.width = w + '%'; btn.classList.toggle('on', !!m); btn.classList.toggle('lost', !!m && raceLost);
+  }
+  function useHint() {
+    if (!puzzle || replay || solvedShown || reviewing || duel || rush) return;
+    if (hintsLeft() <= 0) {
+      if (window.Ads && Ads.canReward()) Ads.rewarded(ok => { if (ok) { A.save.hints = hintsLeft() + 2; A.persist(); say('+2 hints. Tap Hint again.', 2400); hud(); } else say('No ad available right now. Try again soon.', 2400); });
+      else say('Out of hints. You get free ones every day.', 2800);
+      return;
+    }
+    const id = puzzle.pairs.map(q => q.id).find(i => !WW.isConnected(st, i));
+    if (id == null) return;
+    A.save.hints = hintsLeft() - 1; A.persist(); hinted = true; hintShow = { id, t0: performance.now() };
+    say('Hint: here is the machine\u2019s route for one wire. (This level can earn 2 stars max.)', 3600); FX.tick(); hud();
+  }
+  // the machine's ghost routing (race) and the hint route, drawn under everything else
+  function drawGhost(xy, unit) {
+    const line = (path, col, w, alpha, dash) => {
+      const pts = path.map(xy).filter((q, i, a) => i === 0 || Math.hypot(q[0] - a[i - 1][0], q[1] - a[i - 1][1]) > 0.5);
+      if (pts.length < 2) return pts[0] || null;
+      ctx.save(); ctx.lineCap = ctx.lineJoin = 'round'; ctx.strokeStyle = col; ctx.globalAlpha = alpha; ctx.lineWidth = unit * w; if (dash) ctx.setLineDash([unit * 0.18, unit * 0.16]);
+      ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); pts.slice(1).forEach(q => ctx.lineTo(q[0], q[1])); ctx.stroke(); ctx.restore(); return pts[pts.length - 1];
+    };
+    if (raceMode() && raceT0 && !replay) {
+      let budget = Math.floor((solvedShown ? 0 : Math.min(1, raceP())) * puzzle.machine.reduce((s, p) => s + p.length, 0)); if (solvedShown) budget = 0;
+      puzzle.machine.forEach((p, id) => { const k = Math.max(0, Math.min(p.length, budget)); budget -= p.length; if (k > 1) { const tip = line(p.slice(0, k), COLORS[id % COLORS.length], 0.13, 0.5, true); if (tip && k < p.length) { ctx.save(); ctx.fillStyle = '#fff'; ctx.globalAlpha = 0.9; ctx.beginPath(); ctx.arc(tip[0], tip[1], unit * 0.11, 0, 7); ctx.fill(); ctx.restore(); } } });
+    }
+    if (hintShow) {
+      const age = (performance.now() - hintShow.t0) / 1000;
+      if (age > 4) hintShow = null; else line(puzzle.machine[hintShow.id], COLORS[hintShow.id % COLORS.length], 0.2, Math.min(1, (4 - age)) * (0.55 + 0.25 * Math.sin(age * 8)), false);
+    }
+  }
+
   function hud() {
+    $('r-hint-n').textContent = hintsLeft();
     $('r-lvl').textContent = level;
     const b = A.save.best[level];
     $('r-best').textContent = !daily && b ? '★'.repeat(b) : '';
@@ -435,7 +522,7 @@ const RouteUI = (function () {
     $('r-conn').textContent = linked.filter(Boolean).length + '/' + puzzle.pairs.length;
     [...$('r-dots').children].forEach((d, i) => d.classList.toggle('on', linked[i]));
     const two = puzzle.layers === 2;
-    $('r-sub').textContent = replay ? (replay.label ? replay.label + '\u2019s routing' : 'The machine\u2019s routing') : duel ? 'Duel vs ' + duel.name + ' \u00b7 ' + duel.cost : view3d ? (rotateMode ? '3D \u00b7 rotating' : '3D routing') : two ? (daily ? 'Daily \u00b7 ' : '') + (layerNow() === 0 ? 'Top layer' : 'Bottom layer') : daily ? 'Daily' : '';
+    $('r-sub').textContent = rush ? `Rush ${Math.min(rush.i + 1, rush.levels.length)}/${rush.levels.length} \u00b7 ${rush.total} pts` : replay ? (replay.label ? replay.label + '\u2019s routing' : 'The machine\u2019s routing') : duel ? 'Duel vs ' + duel.name + ' \u00b7 ' + duel.cost : view3d ? (rotateMode ? '3D \u00b7 rotating' : '3D routing') : two ? (daily ? 'Daily \u00b7 ' : '') + (layerNow() === 0 ? 'Top layer' : 'Bottom layer') : daily ? 'Daily' : '';
     let tip = 'Drag from a pin to its partner.';
     if (puzzle.layers === 2) tip = level === 6 && !duel && !daily ? 'Drag across the other wire. Yours tunnels under it.' : 'Drag across a wire to tunnel under it.';
     if (puzzle.layers === 2 && active >= 0 && !replay) tip = 'Hold still to dive down or come back up.';
@@ -565,6 +652,7 @@ const RouteUI = (function () {
     if (demo && !replay) { demo = null; (A.save.demoSeen = A.save.demoSeen || {})[level] = 1; A.persist(); hud(); }   // the hand has done its job
     if (view3d && rotateMode) { cv.setPointerCapture(e.pointerId); cam.drag = { x: e.clientX, y: e.clientY, t: performance.now() }; cam.vyaw = 0; cam.touched = performance.now(); return; }
     if (replay || solvedShown) return;
+    startRace();
     cv.setPointerCapture(e.pointerId);
     lastPt = fingerCanvas(e); rawNow = lastPt; useOff = e.pointerType === 'touch' || e.pointerType === 'pen'; holdPt = lastPt; holdT = performance.now(); holdDone = false;
     const c = touchCell(e); if (c < 0) return;
@@ -673,7 +761,12 @@ const RouteUI = (function () {
   function checkWin() {
     if (solvedShown || !WW.isSolved(st)) return;
     solvedShown = true; active = -1;
-    const s = WW.stars(st), cost = WW.cost(st), par = puzzle.par, key = WW.dailySeed();
+    if (rush) { rushWin(); return; }
+    const firstThree = !daily && !duel && WW.stars(st) === 3 && !hinted && (A.save.best[level] || 0) < 3;
+    const s = hinted ? Math.min(2, WW.stars(st)) : WW.stars(st), cost = WW.cost(st), par = puzzle.par, key = WW.dailySeed();
+    const raceOn = !!raceMode() && !!raceT0, raceWon = raceOn && raceP() < 1, raceSecs = raceOn ? ((performance.now() - raceT0) / 1000).toFixed(1) : 0;
+    if (raceWon) A.save.raceWins = (A.save.raceWins | 0) + 1;
+    if (firstThree && hintsLeft() < 9) { A.save.hints = hintsLeft() + 1; }
     const beat = cost < par, matched = cost === par, token = Duel.tokenOf(level, daily);
     if (!duel) {
       if (daily) A.save.daily[key] = Math.max(A.save.daily[key] || 0, s);
@@ -705,11 +798,11 @@ const RouteUI = (function () {
       if (A.stats) A.stats.win('duel', 'route', { stars: s, score: mine, par: theirs });
     } else {
       lastWin = Object.assign({}, common, {
-        title: beat ? 'You beat the machine!' : matched ? 'You matched the machine!' : 'Connected!',
+        title: raceWon ? 'You won the race!' : beat ? 'You beat the machine!' : matched ? 'You matched the machine!' : 'Connected!',
         msg: (beat ? `You used ${cost} wire. The machine used ${par}.`
           : matched ? `Same wire as the machine: ${cost}. A perfect match!`
-          : `You used ${cost} wire. The machine used ${par}. Match it for 3 stars.`) + (pct >= 60 ? ` Better than ${pct}% of simulated players.` : ''),
-        nextLabel: daily ? 'Home' : 'Next level', next: () => (daily ? A.show('home') : load(level + 1)),
+          : `You used ${cost} wire. The machine used ${par}. Match it for 3 stars.`) + (raceOn ? (raceWon ? ` Finished in ${raceSecs}s, before the machine.` : ` The machine finished first (${raceSecs}s).`) : '') + (hinted ? ' Hint used: 2 stars max.' : '') + (firstThree ? ' +1 hint for a perfect run!' : '') + (!raceOn && pct >= 60 ? ` Better than ${pct}% of simulated players.` : ''),
+        nextLabel: daily ? 'Home' : 'Next level', next: async () => { if (daily) return A.show('home'); const n = level + 1; if (window.Ads) await Ads.interstitial(level, A.save.noAds); load(n); },
         extra: { label: 'Watch the machine', fn: () => { replay = { shown: 0 }; $('win').classList.remove('show'); hud(); } },
         card: { mode: 'ROUTE', headline: `${cost} vs ${par}`, sub: beat ? 'beat the machine' : 'wire used vs the machine', stars: s, canvas: () => cv },
       });
