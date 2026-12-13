@@ -18,7 +18,47 @@ const RouteUI = (function () {
   const raceBudget = () => { const r = RACE[raceMode()]; return r ? r.a + puzzle.par * r.b : 0; };   // seconds the machine takes to draw its whole routing
   const raceP = () => (raceT0 ? Math.min(1.5, (performance.now() - raceT0) / 1000 / raceBudget()) : 0);
   const hintsLeft = () => (A.save.hints == null ? 3 : A.save.hints);
-  const startRace = () => { if (raceMode() && !raceT0 && !solvedShown) { raceT0 = performance.now(); raceLost = false; } };
+  const startRace = () => { if (!missionT0 && !solvedShown) missionT0 = performance.now(); if (raceMode() && !raceT0 && !solvedShown) { raceT0 = performance.now(); raceLost = false; } };
+  // Bonus goal (one optional goal per level from level 3). Every goal is built from the machine's own routing, so it is always achievable.
+  let mission = null, missionT0 = 0, missionTold = false;
+  const wireLen = p => Math.max(0, p.length - 1);
+  const divesOf = p => { let n = 0; for (let i = 1; i < p.length; i++) if (Math.floor(p[i] / N) !== Math.floor(p[i - 1] / N)) n++; return n; };
+  const colorName = id => ['Pink', 'Teal', 'Yellow', 'Blue', 'Orange', 'Purple', 'Green', 'White', 'Sky', 'Lime'][id % 10];
+  function pickMission() {
+    if (duel || rush || daily || level < 3 || !puzzle.machine || !puzzle.machine.length) return null;
+    const opts = [];
+    if (puzzle.layers === 2) {
+      let dv = puzzle.machine.reduce((a, p) => a + divesOf(p), 0);
+      if (puzzle.dragPlan && puzzle.dragPlan.length) dv = Math.max(dv, WW.replayPlan(puzzle, puzzle.dragPlan).paths.reduce((a, p) => a + divesOf(p), 0));   // reachable by dragging alone
+      opts.push({ k: 'dives', max: dv });
+    }
+    opts.push({ k: 'speed', secs: Math.round(10 + puzzle.par * 0.8) });
+    let best = null; const m = puzzle.machine;
+    for (let i = 0; i < m.length; i++) for (let j = i + 1; j < m.length; j++) {
+      const d = Math.abs(wireLen(m[i]) - wireLen(m[j]));
+      if (d <= 1 && wireLen(m[i]) >= 3 && (!best || d < best.tol)) best = { k: 'match', a: i, b: j, tol: d };
+    }
+    if (best) opts.push(best);
+    return opts[level % opts.length];
+  }
+  function missionState() {   // { text, ok (met so far / at the end), bad (can no longer be met) }
+    if (!mission) return null;
+    if (mission.k === 'dives') {
+      const n = st.paths.reduce((a, p) => a + divesOf(p), 0), m = mission.max;
+      return { text: m === 0 ? `Bonus: no dives (${n ? 'you dived' : 'none yet'})` : `Bonus: at most ${m} dive${m > 1 ? 's' : ''} (${n} so far)`, ok: n <= m, bad: n > m };
+    }
+    if (mission.k === 'speed') {
+      const t = missionT0 ? (performance.now() - missionT0) / 1000 : 0;
+      return { text: `Bonus: finish in ${mission.secs}s` + (missionT0 ? ` (${Math.min(999, Math.floor(t))}s)` : ''), ok: t <= mission.secs, bad: t > mission.secs };
+    }
+    const la = wireLen(st.paths[mission.a]), lb = wireLen(st.paths[mission.b]), c = (a, b) => Math.abs(a - b) <= mission.tol;
+    return { text: `Bonus: ${colorName(mission.a)} & ${colorName(mission.b)} ${mission.tol ? 'within 1 step' : 'same length'}` + (la || lb ? ` \u00b7 ${la} vs ${lb}` : ''), ok: c(la, lb), bad: false };
+  }
+  function missionTick() {
+    const el = $('r-mission'), ms = missionState();
+    el.style.display = ms && !reviewing ? '' : 'none';
+    if (ms) { el.textContent = ms.text; el.className = 'mission' + (ms.bad ? ' bad' : ''); }
+  }
   const cam = { yaw: -0.6, tilt: 1.0, vyaw: 0, drag: null, touched: 0 };
 
   function init(app) {
@@ -99,7 +139,7 @@ const RouteUI = (function () {
     view3d = puzzle.layers === 2 && (prefer3d || (A.save.viewV === 2 && A.save.view === '3d')); rotateMode = false;   // 3D is opt-in: tilted cells are only 14-27 px apart on a phone
     cam.yaw = -0.6; cam.tilt = 0.95; cam.vyaw = 0; cam.drag = null;
     wasLinked = puzzle.pairs.map(() => false);
-    raceT0 = 0; raceLost = false; hinted = false; hintShow = null;
+    raceT0 = 0; raceLost = false; hinted = false; hintShow = null; missionT0 = 0; mission = pickMission(); missionTold = false;
     ecoDone = false; ecoFlash = null; shake = 0; power = null; bursts = []; said = {}; lastAction = performance.now(); lastCutSay = 0;
     eco = !duel && !rush && (daily || level >= 8) && WW.rng((puzzle.seed | 0) + 99)() < 0.75;   // never in a duel: both players must face the same board   // some levels get a surprise change request mid-way
     ecoFlash = null; if (eco) placeBlock();   // the extra block is on the board from the start, never dropped in mid-run
@@ -107,6 +147,7 @@ const RouteUI = (function () {
     startT = setTimeout(() => {
       const seen = A.save.demoSeen = A.save.demoSeen || {};
       if (puzzle.blocked.length && !seen.blocked) { seen.blocked = 1; A.persist(); say('Striped blocks are in the way. No wire can pass through them.', 6000); return; }
+      if (mission && !(A.save.demoSeen || {}).mission) { (A.save.demoSeen = A.save.demoSeen || {}).mission = 1; A.persist(); say('New: levels now have a Bonus goal in the yellow bar. Meet it to earn a badge. It never changes your stars.', 7000); return; }
       if (st.blockedNodes.size) say(puzzle.layers === 2 ? 'One spot is blocked on one layer. Plan around it.' : 'One spot is blocked. Plan around it.', 4500);
     }, 450);
     $('r-dots').innerHTML = puzzle.pairs.map(p => `<u style="--c:${COLORS[p.id % COLORS.length]}"></u>`).join('');
@@ -462,6 +503,7 @@ const RouteUI = (function () {
       if (replay.shown >= total + 26 * 1.3) { replay = null; hud(); if (lastWin) A.win(Object.assign({}, lastWin, { quiet: true })); }
     }
     raceTick();
+    if (mission && mission.k === 'speed' && missionT0 && !solvedShown) missionTick();
     draw(t); raf = requestAnimationFrame(loop);
   }
 
@@ -510,6 +552,7 @@ const RouteUI = (function () {
   }
 
   function hud() {
+    missionTick();
     $('r-hint-n').textContent = hintsLeft();
     $('r-lvl').textContent = level;
     const b = A.save.best[level];
@@ -776,6 +819,13 @@ const RouteUI = (function () {
       }
       if (beat) A.save.beats = (A.save.beats | 0) + 1;
     }
+    let bonus = '';
+    if (mission && !duel) {
+      const ms = missionState(), done = ms.ok;
+      const badges = A.save.badges = A.save.badges || {};
+      if (done) { const was = badges[level]; badges[level] = 1; bonus = was ? ' Bonus goal met again.' : ' Bonus goal met: badge earned!'; }
+      else bonus = mission.k === 'speed' ? ' Bonus goal missed: too slow.' : mission.k === 'dives' ? ' Bonus goal missed: too many dives.' : ' Bonus goal missed: the two wires differ in length.';
+    }
     A.persist(); hud();
     if (A.stats) A.stats.win('route', duel ? 'duel' : daily ? 'daily' : level, { stars: s, score: cost, par });
     power = { t0: performance.now() / 1000 };
@@ -801,7 +851,7 @@ const RouteUI = (function () {
         title: raceWon ? 'You won the race!' : beat ? 'You beat the machine!' : matched ? 'You matched the machine!' : 'Connected!',
         msg: (beat ? `You used ${cost} wire. The machine used ${par}.`
           : matched ? `Same wire as the machine: ${cost}. A perfect match!`
-          : `You used ${cost} wire. The machine used ${par}. Match it for 3 stars.`) + (raceOn ? (raceWon ? ` Finished in ${raceSecs}s, before the machine.` : ` The machine finished first (${raceSecs}s).`) : '') + (hinted ? ' Hint used: 2 stars max.' : '') + (firstThree ? ' +1 hint for a perfect run!' : '') + (!raceOn && pct >= 60 ? ` Better than ${pct}% of simulated players.` : ''),
+          : `You used ${cost} wire. The machine used ${par}. Match it for 3 stars.`) + (raceOn ? (raceWon ? ` Finished in ${raceSecs}s, before the machine.` : ` The machine finished first (${raceSecs}s).`) : '') + (hinted ? ' Hint used: 2 stars max.' : '') + (firstThree ? ' +1 hint for a perfect run!' : '') + (!raceOn && pct >= 60 ? ` Better than ${pct}% of simulated players.` : '') + bonus,
         nextLabel: daily ? 'Home' : 'Next level', next: async () => { if (daily) return A.show('home'); const n = level + 1; if (window.Ads) await Ads.interstitial(level, A.save.noAds); load(n); },
         extra: { label: 'Watch the machine', fn: () => { replay = { shown: 0 }; $('win').classList.remove('show'); hud(); } },
         card: { mode: 'ROUTE', headline: `${cost} vs ${par}`, sub: beat ? 'beat the machine' : 'wire used vs the machine', stars: s, canvas: () => cv },
@@ -813,6 +863,6 @@ const RouteUI = (function () {
     A.win(lastWin);
   }
 
-  return { init, open, close, debug: () => ({ st, puzzle, curLayer: layerNow(), N, lock, view3d, rotateMode, cam, forceCheck: checkWin,
+  return { init, open, close, debug: () => ({ st, puzzle, curLayer: layerNow(), N, lock, view3d, rotateMode, cam, forceCheck: checkWin, mission: () => mission && Object.assign({}, mission, missionState()), load,
     screen: nd => { const q = proj().nodeXY(nd), r = cv.getBoundingClientRect(), k = r.width / cv.width; return [r.left + q[0] * k, r.top + q[1] * k]; } }) };
 })();

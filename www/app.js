@@ -9,7 +9,7 @@ const App = (function () {
   if (routeOnly) {
     $('app').classList.add('route-only');
     document.querySelector('.brand p').textContent = 'Route the wires. Beat the machine.';
-    document.querySelector('#about .help').innerHTML = "<b>Drag</b> from a pin to its matching partner. Wires can't touch, but if you drag straight across another wire it <b>tunnels underneath</b> automatically (a tunnel costs 4, so cross sparingly).<br><br>A <b>machine</b> sets the target: use no more wire than it does for 3 stars, and beat it if you can. On layered levels the <b>Top / Bottom</b> panel shows which layer your wire is on and lets you go up or down yourself (tap it, even with a second thumb while dragging). Hold your finger still on the wire's tip to dive or come back up. Tap <b>3D</b> to see both layers and <b>Rotate</b> to spin the chip (3D also has arrow buttons).<br><br><b>Race</b> makes the machine draw its own wires while you play: finish before it does. <b>Hint</b> shows the machine's route for one wire (that level then earns 2 stars at most). <b>Rush</b> is five small boards in a row: points for tidy wiring plus a speed bonus.";
+    document.querySelector('#about .help').innerHTML = "<b>Drag</b> from a pin to its matching partner. Wires can't touch, but if you drag straight across another wire it <b>tunnels underneath</b> automatically (a tunnel costs 4, so cross sparingly).<br><br>A <b>machine</b> sets the target: use no more wire than it does for 3 stars, and beat it if you can. On layered levels the <b>Top / Bottom</b> panel shows which layer your wire is on and lets you go up or down yourself (tap it, even with a second thumb while dragging). Hold your finger still on the wire's tip to dive or come back up. Tap <b>3D</b> to see both layers and <b>Rotate</b> to spin the chip (3D also has arrow buttons).<br><br><b>Race</b> makes the machine draw its own wires while you play: finish before it does. <b>Hint</b> shows the machine's route for one wire (that level then earns 2 stars at most). <b>Rush</b> is five small boards in a row: points for tidy wiring plus a speed bonus.<br><br>From level 3 each board has a yellow <b>Bonus goal</b> (few dives, finish fast, or make two wires the same length). Meet it to earn a badge. It never changes your stars.";
   }
 
   // ---- saved progress (localStorage; older single-game saves are upgraded in place) ----
@@ -130,7 +130,8 @@ const App = (function () {
 
   // ---- home ----
   function refreshHome() {
-    $('routeMeta').textContent = `Level ${save.level} · ${sum(save.best)} ★`;
+    const nb = Object.keys(save.badges || {}).length;
+    $('routeMeta').textContent = `Level ${save.level} · ${sum(save.best)} ★` + (nb ? ` · ${nb} badge${nb > 1 ? 's' : ''}` : '');
     $('splitMeta').textContent = `Level ${save.split.level} · ${sum(save.split.best)} ★`;
     $('placeMeta').textContent = `Level ${save.place.level} · ${sum(save.place.best)} ★`;
     const key = WW.dailySeed(), dr = save.daily[key], ds = save.dailySplit[key], dp = save.dailyPlace[key];
