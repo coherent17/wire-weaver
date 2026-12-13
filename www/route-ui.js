@@ -59,10 +59,12 @@ const RouteUI = (function () {
     wasLinked = puzzle.pairs.map(() => false);
     ecoDone = false; ecoFlash = null; shake = 0; power = null; bursts = []; said = {}; lastAction = performance.now(); lastCutSay = 0;
     eco = !duel && (daily || level >= 8) && WW.rng((puzzle.seed | 0) + 99)() < 0.75;   // never in a duel: both players must face the same board   // some levels get a surprise change request mid-way
+    ecoFlash = null; if (eco) placeBlock();   // the extra block is on the board from the start, never dropped in mid-run
     clearTimeout(startT);
     startT = setTimeout(() => {
       const seen = A.save.demoSeen = A.save.demoSeen || {};
       if (puzzle.blocked.length && !seen.blocked) { seen.blocked = 1; A.persist(); say('Striped blocks are in the way. No wire can pass through them.', 6000); return; }
+      if (st.blockedNodes.size) say(puzzle.layers === 2 ? 'One spot is blocked on one layer. Plan around it.' : 'One spot is blocked. Plan around it.', 4500);
     }, 450);
     $('r-dots').innerHTML = puzzle.pairs.map(p => `<u style="--c:${COLORS[p.id % COLORS.length]}"></u>`).join('');
     $('win').classList.remove('show');
@@ -142,11 +144,11 @@ const RouteUI = (function () {
       ctx.beginPath(); ctx.moveTo(x - sz * 0.2, y - sz * 0.2); ctx.lineTo(x + sz * 0.2, y + sz * 0.2); ctx.moveTo(x + sz * 0.2, y - sz * 0.2); ctx.lineTo(x - sz * 0.2, y + sz * 0.2); ctx.stroke();
       ctx.globalAlpha = 1;
     });
-    if (ecoFlash && t - ecoFlash.t0 < 2.4) {   // the change request lands here
+    if (ecoFlash && t - ecoFlash.t0 < 4) {   // the change request lands here
       const [x, y] = ctr(ecoFlash.cell), p = (t - ecoFlash.t0), pulse = 0.5 + 0.5 * Math.sin(p * 9);
-      ctx.strokeStyle = `rgba(255,107,107,${0.9 - p / 3})`; ctx.lineWidth = cell * 0.07; ctx.beginPath(); ctx.arc(x, y, cell * (0.5 + 0.12 * pulse), 0, 7); ctx.stroke();
+      ctx.strokeStyle = `rgba(255,107,107,${Math.max(0, Math.min(0.9, (4 - p) / 2))})`; ctx.lineWidth = cell * 0.07; ctx.beginPath(); ctx.arc(x, y, cell * (0.5 + 0.12 * pulse), 0, 7); ctx.stroke();
       ctx.font = `800 ${cell * 0.22}px ui-rounded, system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = `rgba(255,140,140,${1 - p / 2.6})`; ctx.fillText(two && layerOf(ecoFlash.node) === 1 ? 'NEW BLOCK (under)' : 'NEW BLOCK', Math.max(cell * 0.7, Math.min(W - cell * 0.7, x)), Math.max(cell * 0.3, y - cell * 0.62));
+      ctx.fillStyle = `rgba(255,140,140,${Math.max(0, Math.min(1, 4 - p))})`; ctx.fillText(ecoLabel(), Math.max(ctx.measureText(ecoLabel()).width / 2 + 6, Math.min(W - ctx.measureText(ecoLabel()).width / 2 - 6, x)), Math.max(cell * 0.3, y - cell * 0.62));
     }
     if (blockedFlash && t - blockedFlash.t0 < 1.3) {   // the cell that stopped a layer change
       const [x, y] = ctr(blockedFlash.cell), p = (t - blockedFlash.t0) / 1.3;
@@ -346,11 +348,11 @@ const RouteUI = (function () {
       if (layerOf(st.paths[active][st.paths[active].length - 1]) === 1) { const tx = 'UNDER', w = ctx.measureText(tx).width; ctx.font = `800 ${base * 0.24}px ui-rounded, system-ui, sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; const ww = ctx.measureText(tx).width + base * 0.3; ctx.fillStyle = 'rgba(167,139,250,.95)'; ctx.beginPath(); ctx.roundRect(q[0] + base * 0.2, q[1] - base * 0.45, ww, base * 0.36, base * 0.18); ctx.fill(); ctx.fillStyle = '#1a1040'; ctx.fillText(tx, q[0] + base * 0.35, q[1] - base * 0.27); }
     }
     // effects on top of the boards
-    if (ecoFlash && t - ecoFlash.t0 < 2.4) {
+    if (ecoFlash && t - ecoFlash.t0 < 4) {
       const q = P.nodeXY(ecoFlash.node), p = t - ecoFlash.t0, pulse = 0.5 + 0.5 * Math.sin(p * 9), u = base * q[2];
-      ctx.strokeStyle = `rgba(255,107,107,${0.9 - p / 3})`; ctx.lineWidth = base * 0.07; ctx.beginPath(); ctx.arc(q[0], q[1], u * (0.5 + 0.12 * pulse), 0, 7); ctx.stroke();
+      ctx.strokeStyle = `rgba(255,107,107,${Math.max(0, Math.min(0.9, (4 - p) / 2))})`; ctx.lineWidth = base * 0.07; ctx.beginPath(); ctx.arc(q[0], q[1], u * (0.5 + 0.12 * pulse), 0, 7); ctx.stroke();
       ctx.font = `800 ${base * 0.24}px ui-rounded, system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = `rgba(255,140,140,${1 - p / 2.6})`; ctx.fillText(layerOf(ecoFlash.node) === 1 ? 'NEW BLOCK (under)' : 'NEW BLOCK', Math.max(base * 0.7, Math.min(W - base * 0.7, q[0])), Math.max(base * 0.3, q[1] - u * 0.7));
+      ctx.fillStyle = `rgba(255,140,140,${Math.max(0, Math.min(1, 4 - p))})`; ctx.fillText(ecoLabel(), Math.max(ctx.measureText(ecoLabel()).width / 2 + 6, Math.min(W - ctx.measureText(ecoLabel()).width / 2 - 6, q[0])), Math.max(base * 0.3, q[1] - u * 0.7));
     }
     bursts = bursts.filter(b => t - b.t0 < 0.8);
     bursts.forEach(b => { const q = P.nodeXY(b.cell); b.parts.forEach(pt => { const age = t - b.t0, d = pt.s * base * age * 1.5;
@@ -445,12 +447,12 @@ const RouteUI = (function () {
     nextLayer = l; FX.tick(); hud();
   }
 
-  // A change request lands mid-level. It blocks one routing node (a cell on ONE layer) that the machine's own
-  // routing does not use, so the level stays solvable and par stays fair. It may cut a wire you already drew.
-  function triggerEco() {
-    ecoDone = true;
+  // Some levels carry one extra blocked spot (a cell on ONE layer). It is placed when the level loads, so the player sees it
+  // before drawing anything. It avoids every node the machine's routing and the drag-only solution use, so the level stays
+  // solvable and par stays fair.
+  const ecoLabel = () => ecoFlash && layerOf(ecoFlash.node) === 1 && puzzle.layers === 2 ? 'BLOCKED UNDER' : 'BLOCKED';
+  function placeBlock() {
     const used = new Set(); puzzle.machine.forEach(p => p.forEach(nd => used.add(nd)));
-    // also protect the drag-only solution, so a level stays beatable without Dive after the change request
     if (puzzle.dragPlan && puzzle.dragPlan.length) WW.replayPlan(puzzle, puzzle.dragPlan).paths.forEach(p => p.forEach(nd => used.add(nd)));
     const cands = [];
     for (let l = 0; l < puzzle.layers; l++) for (let c = 0; c < N; c++) {
@@ -459,14 +461,9 @@ const RouteUI = (function () {
       cands.push(nd);
     }
     if (!cands.length) return;
-    const hit = cands.filter(nd => st.paths.some(p => p.includes(nd))), pool = hit.length ? hit : cands;
-    const node = pool[Math.floor(WW.rng((puzzle.seed | 0) + 7)() * pool.length)];
+    const node = cands[Math.floor(WW.rng((puzzle.seed | 0) + 7)() * cands.length)];
     st.blockedNodes.add(node);
-    st.paths.forEach((p, id) => { const i = p.indexOf(node); if (i >= 0) st.paths[id] = p.slice(0, i); });
-    puzzle.pairs.forEach(pr => { wasLinked[pr.id] = WW.isConnected(st, pr.id); });
-    ecoFlash = { node, cell: cellOf(node), t0: performance.now() / 1000 };
-    if (active < 0 && puzzle.layers === 2) { nextLayer = layerOf(node); selected = -1; }   // show the player where it landed
-    shake = 1; FX.nope(); say('A new block just dropped in. Route around it!', 4500); hud();
+    ecoFlash = { node, cell: cellOf(node), t0: performance.now() / 1000 + 0.3 };
   }
 
   // A ghost hand performs the first drag(s) on the opening levels and loops until the player touches the board.
@@ -575,7 +572,6 @@ const RouteUI = (function () {
     });
     if (WW.viaCount(st) > viasBefore) FX.flip();   // it just tunnelled
     if (st.paths.some((q, id) => id !== active && q.length < lensBefore[id]) && performance.now() - lastCutSay > 7000) { lastCutSay = performance.now(); say('That crossing cut another wire. Draw it again.', 3200); }
-    if (eco && !ecoDone && linkedNow >= Math.ceil(puzzle.pairs.length / 2) && linkedNow < puzzle.pairs.length) triggerEco();
     hud(); checkWin();
   }
 
